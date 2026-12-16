@@ -1,0 +1,420 @@
+"""Tier 1 Unit & Security Test Suite (pytest + httpx ASGI, no live network).
+
+Verifies spec-v1.4.txt Tier 1 exit criteria and regression tests using only
+public FastMCP/gateway endpoints (zero private FastMCP imports or attributes).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import io
+import logging
+import tomllib
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+from fastmcp import Client
+from fastmcp.server.middleware import MiddlewareContext
+from mcp.shared.auth import OAuthClientInformationFull
+from mcp.types import CallToolResult, ImageContent
+from PIL import Image
+
+from local_mcp_gateway import cli
+from local_mcp_gateway.auth.github import FernetCodec, HardenedGitHubProvider, InMemoryStore, _normalize_fernet_key
+from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app, create_gateway_server
+from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, compress_image_bytes
+from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
+from tests.conftest import (
+    PUBLIC_URL,
+    StaticTokenAuthProvider,
+    make_owner_token,
+    make_provider,
+    make_upstream_mcp,
+    open_client,
+)
+
+
+@pytest.fixture
+def gateway_app(tmp_path: Path, provider: HardenedGitHubProvider) -> Any:
+    config = GatewayConfig(
+        public_url=PUBLIC_URL,
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
+    return create_gateway_app(
+        config,
+        auth_provider=provider,
+        client_factories={"blender": lambda: Client(make_upstream_mcp())},
+    )
+
+
+def _pkce_pair() -> tuple[str, str]:
+    verifier = "tier1-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def _patch_github_http(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Intercept outbound HTTP requests to GitHub OAuth endpoints only (no FastMCP internals)."""
+    import httpx2
+
+    original_send = httpx2.AsyncClient.send
+    issued_refresh_tokens: list[str] = []
+
+    async def fake_send(self: Any, request: Any, **kwargs: Any) -> Any:
+        host = request.url.host
+        if host == "github.com" and request.url.path == "/login/oauth/access_token":
+            n = len(issued_refresh_tokens) + 1
+            refresh = f"ghr_test_refresh_{n}"
+            issued_refresh_tokens.append(refresh)
+            return httpx2.Response(
+                200,
+                json={
+                    "access_token": f"ghu_test_access_{n}",
+                    "refresh_token": refresh,
+                    "expires_in": 3600,
+                    "refresh_token_expires_in": 7200,
+                    "token_type": "bearer",
+                    "scope": "read:user",
+                },
+            )
+        if host == "api.github.com" and request.url.path == "/user":
+            return httpx2.Response(200, json={"id": 42, "login": "octocat", "name": "Octo Cat"})
+        if host == "api.github.com" and request.url.path == "/user/repos":
+            return httpx2.Response(200, json=[], headers={"X-OAuth-Scopes": "read:user"})
+        return await original_send(self, request, **kwargs)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "send", fake_send)
+    return issued_refresh_tokens
+
+
+async def _register_and_login(
+    client: httpx.AsyncClient,
+    redirect_uri: str = "https://gemini.google.com/oauth/callback",
+) -> tuple[str, str]:
+    """Run public DCR + PKCE authorization_code flow; return (client_id, refresh_token)."""
+    reg = await client.post(
+        "/register",
+        json={
+            "client_name": "PKCE Test Client",
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "scope": "read:user",
+        },
+    )
+    assert reg.status_code in (200, 201)
+    client_id = reg.json()["client_id"]
+    verifier, challenge = _pkce_pair()
+
+    auth_resp = await client.get(
+        "/authorize",
+        params={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "read:user",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "client-state-1",
+        },
+        follow_redirects=False,
+    )
+    assert auth_resp.status_code in (302, 303, 307)
+    gh_state = parse_qs(urlsplit(auth_resp.headers["location"]).query)["state"][0]
+
+    cb_resp = await client.get(
+        "/auth/callback",
+        params={"code": "gh-auth-code", "state": gh_state},
+        follow_redirects=False,
+    )
+    assert cb_resp.status_code in (302, 303, 307)
+    gateway_code = parse_qs(urlsplit(cb_resp.headers["location"]).query)["code"][0]
+
+    tok_resp = await client.post(
+        "/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": gateway_code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert tok_resp.status_code == 200, tok_resp.text
+    tokens = tok_resp.json()
+    assert tokens.get("refresh_token")
+    return client_id, tokens["refresh_token"]
+
+
+@pytest.mark.asyncio
+async def test_well_known_oauth_discovery(gateway_app: Any) -> None:
+    async with open_client(gateway_app) as client:
+        resp = await client.get("/.well-known/oauth-authorization-server")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["issuer"].startswith(PUBLIC_URL)
+        assert data["authorization_endpoint"].startswith(PUBLIC_URL)
+        assert data["token_endpoint"].startswith(PUBLIC_URL)
+        assert data["registration_endpoint"].startswith(PUBLIC_URL)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_uri",
+    [
+        "https://evil.attacker.example/steal",
+        "http://localhost:8080@evil.com/callback",
+        "http://localhost:8080.evil.com/callback",
+    ],
+)
+async def test_dcr_disallowed_redirect_uri_rejected(gateway_app: Any, bad_uri: str) -> None:
+    async with open_client(gateway_app) as client:
+        resp = await client.post(
+            "/register",
+            json={
+                "client_name": "Evil Client",
+                "redirect_uris": [bad_uri],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            },
+        )
+        assert resp.status_code in (400, 422)
+
+
+@pytest.mark.asyncio
+async def test_dcr_allowed_redirect_uri_succeeds(gateway_app: Any) -> None:
+    async with open_client(gateway_app) as client:
+        resp = await client.post(
+            "/register",
+            json={
+                "client_name": "Gemini Connector",
+                "redirect_uris": ["https://gemini.google.com/oauth/callback"],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            },
+        )
+        assert resp.status_code in (200, 201)
+        assert resp.json()["client_id"]
+
+
+@pytest.mark.asyncio
+async def test_dcr_max_clients_lru_eviction(tmp_path: Path) -> None:
+    small_provider = make_provider(tmp_path, max_clients=3)
+    for idx in range(4):
+        info = OAuthClientInformationFull(
+            client_id=f"client-{idx}",
+            client_secret=f"secret-{idx}",
+            redirect_uris=["http://localhost:8080/callback"],
+            grant_types=["authorization_code", "refresh_token"],
+            response_types=["code"],
+        )
+        await small_provider.register_client(info)
+
+    assert await small_provider.get_client("client-0") is None
+    for idx in (1, 2, 3):
+        assert await small_provider.get_client(f"client-{idx}") is not None
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_rotates_and_rejects_reuse(
+    gateway_app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_github_http(monkeypatch)
+    async with open_client(gateway_app) as client:
+        client_id, rt1 = await _register_and_login(client)
+
+        rotated = await client.post(
+            "/token",
+            data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id},
+        )
+        assert rotated.status_code == 200, rotated.text
+        rt2 = rotated.json()["refresh_token"]
+        assert rt2 and rt2 != rt1
+
+        reused = await client.post(
+            "/token",
+            data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id},
+        )
+        assert reused.status_code in (400, 401)
+
+
+@pytest.mark.asyncio
+async def test_rotated_refresh_token_survives_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_github_http(monkeypatch)
+    state_path = tmp_path / "state.json"
+
+    def _new_app() -> Any:
+        cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=state_path)
+        return create_gateway_app(cfg, auth_provider=make_provider(tmp_path), client_factories={})
+
+    async with open_client(_new_app()) as client1:
+        client_id, rt1 = await _register_and_login(client1)
+    assert b"ghr_test_refresh_1" not in state_path.read_bytes()
+
+    async with open_client(_new_app()) as client2:
+        resp = await client2.post(
+            "/token",
+            data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id},
+        )
+        assert resp.status_code == 200, resp.text
+        rt2 = resp.json()["refresh_token"]
+        assert rt2 and rt2 != rt1
+
+    async with open_client(_new_app()) as client3:
+        resp2 = await client3.post(
+            "/token",
+            data={"grant_type": "refresh_token", "refresh_token": rt2, "client_id": client_id},
+        )
+        assert resp2.status_code == 200, resp2.text
+
+
+@pytest.mark.asyncio
+async def test_non_owner_github_user_gets_403_and_owner_passes(tmp_path: Path) -> None:
+    auth = StaticTokenAuthProvider(
+        {
+            "tok-non-owner": make_owner_token("tok-non-owner", login="intruder", sub="999"),
+            "tok-owner": make_owner_token("tok-owner", login="octocat", sub="42"),
+        }
+    )
+    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    app = create_gateway_app(
+        config,
+        auth_provider=auth,
+        client_factories={"blender": lambda: Client(make_upstream_mcp())},
+    )
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    headers_base = {"Accept": "application/json, text/event-stream"}
+
+    async with open_client(app) as client:
+        resp_403 = await client.post("/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-non-owner"})
+        assert resp_403.status_code == 403
+
+        resp_200 = await client.post("/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-owner"})
+        assert resp_200.status_code == 200
+        assert "blender_ping" in resp_200.text
+
+
+@pytest.mark.asyncio
+async def test_proxy_aggregates_namespaced_tools_and_forwards_calls(tmp_path: Path) -> None:
+    config = GatewayConfig(public_url=PUBLIC_URL, state_path=tmp_path / "state.json")
+    gateway = create_gateway_server(
+        config,
+        auth_provider=None,
+        client_factories={"blender": lambda: Client(make_upstream_mcp())},
+    )
+    async with Client(gateway) as client:
+        assert "blender_ping" in [t.name for t in await client.list_tools()]
+        result = await client.call_tool("blender_ping", {"message": "hello"})
+        assert "".join(getattr(c, "text", "") for c in result.content) == "pong:hello"
+
+
+@pytest.mark.asyncio
+async def test_split_store_layers_and_key_normalization() -> None:
+    codec = FernetCodec(_normalize_fernet_key("short-passphrase"))
+    blob = codec.encode({"a": {"k": {"value": {"v": 1}}}})
+    assert codec.decode(blob)["a"]["k"]["value"]["v"] == 1
+
+    store = InMemoryStore()
+    await store.put("k1", {"v": 1}, ttl=0.01)
+    await asyncio.sleep(0.02)
+    assert await store.get("k1") is None
+    assert await store.ttl("k1") == (None, None)
+
+
+def test_compress_image_bytes_returns_honest_mime_type() -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="JPEG")
+    jpeg_bytes = buf.getvalue()
+    assert compress_image_bytes(jpeg_bytes, threshold_bytes=100_000) == (jpeg_bytes, "image/jpeg")
+    assert compress_image_bytes(b"not-an-image", threshold_bytes=100_000) == (b"not-an-image", None)
+
+
+@pytest.mark.asyncio
+async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.LogCaptureFixture) -> None:
+    middleware = MediaCompressionMiddleware(threshold_bytes=10)
+    bad_result = CallToolResult(content=[ImageContent(type="image", data="!!!not-base64!!!", mimeType="image/png")])
+
+    async def _next(_ctx: Any) -> CallToolResult:
+        return bad_result
+
+    with caplog.at_level(logging.WARNING, logger="local_mcp_gateway.middleware.media"):
+        out = await middleware.on_call_tool(MiddlewareContext(message=object()), _next)
+
+    assert out is bad_result
+    assert any("invalid base64" in r.getMessage().lower() for r in caplog.records)
+
+
+@pytest.mark.parametrize("auth_mode", ["local"])
+def test_cli_fails_fast_for_unsupported_auth_mode(
+    auth_mode: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(
+            ["--public-url", PUBLIC_URL, "--config", "mcp.json", "--owner", "octocat", "--auth", auth_mode]
+        )
+    assert exc.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_pyproject_drops_pyjwt_and_keeps_httpx_dev_only() -> None:
+    pyproject_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    deps = " ".join(data["project"]["dependencies"]).lower()
+    dev_deps = " ".join(data["project"]["optional-dependencies"]["dev"]).lower()
+    assert "pyjwt" not in deps
+    assert "httpx" not in deps
+    assert "httpx" in dev_deps
+
+
+@pytest.mark.asyncio
+async def test_supervisor_config_loader_and_restart_loop(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "mcp.json"
+    cfg_path.write_text(
+        """{
+            "mcpServers": {
+                "demo": {
+                    "command": "echo",
+                    "args": ["hi"],
+                    "max_restarts": 2,
+                    "initial_backoff_seconds": 0.1,
+                    "max_backoff_seconds": 1.0
+                }
+            }
+        }""",
+        encoding="utf-8",
+    )
+    servers = load_mcp_servers_config(cfg_path)
+    assert (servers[0].max_restarts, servers[0].initial_backoff_seconds, servers[0].max_backoff_seconds) == (2, 0.1, 1.0)
+
+    events: list[tuple[str, str]] = []
+    supervisor = SubprocessSupervisor(servers, on_event=lambda name, ev, _d: events.append((name, ev)))
+
+    class FakeProc:
+        def __init__(self, pid: int, code: int) -> None:
+            self.pid = pid
+            self._code = code
+
+        async def wait(self) -> int:
+            return self._code
+
+    pids = iter([101, 102, 103])
+    sleeps: list[float] = []
+
+    async def fake_spawn(_cfg: StdioServerConfig) -> Any:
+        return FakeProc(next(pids), 1)
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    assert await supervisor.supervise("demo", fake_spawn, sleep_fn=fake_sleep) == 2
+    assert sleeps == [0.1, 0.2]
+    assert [e for _, e in events] == ["spawn", "crash", "restart", "spawn", "crash", "restart", "spawn", "crash"]

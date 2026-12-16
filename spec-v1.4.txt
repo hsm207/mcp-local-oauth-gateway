@@ -1,0 +1,161 @@
+Local-to-Remote MCP OAuth Gateway
+System Architecture, Security Specification & Verification Strategy (v1.4 — Locked)
+Status: Architecture Locked (Pre-Implementation)   |   License: GNU AGPLv3   |   Target Audience: Technical Creators & OSS Developers
+Executive Summary: This specification defines an AGPLv3 open-source Python gateway that bridges local stdio-based Model Context Protocol (MCP) servers (such as the official Blender 5.1+ Lab MCP server) to cloud-hosted AI clients like Google Gemini (Web, Mobile, and Desktop). Designed specifically for technical creators, 3D artists, and developers who already manage GitHub accounts and local tunnels, the gateway combines a Streamable HTTP proxy, hardened OAuth 2.1 + PKCE authentication (defaulting to GitHub OAuth for v1, with pluggable self-contained local password and Google OAuth modes), subprocess crash recovery, adaptive multimodal image compression, and strict loopback isolation.
+
+1. Vision, Target Audience & Non-Goals
+Modern local MCP servers—including the official Blender Lab MCP server, filesystem utilities, and local Git tools—are built exclusively for local desktop clients using standard input/output (stdio) pipes. Meanwhile, cloud-native AI assistants like Google Gemini (Web, Mobile, and Desktop apps) support custom remote MCP connectors across consumer plans, but enforce strict cloud transport and OAuth 2.1 security requirements.
+The Transport Gap: Gemini's Custom Connectors platform communicates solely over public Streamable HTTP (HTTPS) endpoints and cannot spawn local stdio processes on a user's workstation.
+The Authentication Gap: Gemini strictly enforces OAuth 2.1 with PKCE (RFC 8414 metadata discovery + Dynamic Client Registration). Local MCP servers ship with zero authentication because they assume localhost trust; exposing them raw over a tunnel creates a critical Remote Code Execution (RCE) vulnerability.
+The Quota & UX Motivation: Using Gemini's native Connectors hub allows creators to leverage their existing Gemini chat allowance across web, mobile, and desktop without burning separate agentic IDE quotas.
+Target End Audience: Technical creators, 3D artists, homelabbers, and OSS developers who are comfortable configuring a CLI tool, a GitHub OAuth App, and an HTTPS tunnel—and want to connect local desktop tools to cloud AI safely.
+Explicit Project Non-Goals
+Not a Consumer GUI Wrapper: The project will not bundle GUI tunnel installers or hide CLI/OAuth configuration behind a desktop wizard.
+Not a Multi-Tenant Team Server: Authentication and authorization are strictly single-owner (one workstation, one allowed identity). Role-based access control (RBAC) and shared team workspaces are out of scope.
+Not for 24/7 Unattended Cloud Hosting: The gateway is designed for on-demand, active workstation sessions rather than permanent always-on cloud daemon deployments.
+No Non-Standard MCP Extensions: The gateway targets upstream servers that strictly comply with the official Model Context Protocol specification.
+2. Locked Architectural Decisions (ADRs)
+Eight foundational architectural decisions lock the gateway design prior to implementation, prioritizing zero-fork upstream compatibility, single-owner security, and low-friction setup.
+ID
+ | Decision
+ | Rationale & Architectural Impact
+
+ADR-01
+ | Runtime Gateway Wrapper (No Upstream Forks)
+ | Wraps untouched upstream stdio MCP servers at runtime via a standard mcpServers JSON config (using uvx/npx). Upstream updates apply automatically with zero Git merge debt.
+
+ADR-02
+ | GitHub OAuth Default for v1 + Pluggable Auth
+ | Targets technical users first by shipping GitHub OAuth (FastMCP GitHubProvider) as the primary v1 login mode (30-second GitHub App setup, zero GCP billing/console friction), while supporting pluggable Self-Contained Local Password OAuth 2.1 and Google OAuth modes.
+
+ADR-03
+ | Hardened OAuth 2.1 Lifecycle & DCR Guardrails
+ | Enforces strict redirect_uri allowlisting on POST /register, max client caps (LRU eviction), rotating refresh_token persistence, and CSRF-bound session cookies on the local password form.
+
+ADR-04
+ | Strict Loopback & Subprocess Supervision
+ | Binds exclusively to 127.0.0.1:9191. Upstream MCP servers run as private stdio child processes with automatic crash recovery (exponential backoff on EOF) and clean SIGTERM shutdown.
+
+ADR-05
+ | Tunnel-Agnostic HTTPS Ingress
+ | Because the gateway terminates OAuth 2.1 itself, the public HTTPS tunnel acts purely as an encrypted transport pipe. Users supply any static HTTPS origin via --public-url (Cloudflare Tunnel, ngrok, Tailscale Funnel, or self-hosted VPS).
+
+ADR-06
+ | Spec-First Testing & DevMode Staging
+ | Automated integration tests run against the official @modelcontextprotocol/server-everything reference server, followed by live agent verification inside Gemini Apps Developer Mode before connecting live Blender scenes.
+
+ADR-07
+ | Selective Multimodal Image Compression
+ | A configurable MediaCompressionMiddleware inspects outgoing ImageContent blocks (such as Blender viewport renders) and downscales/compresses payloads exceeding a configurable byte threshold (default >250 KB) to keep tunnel latency low without blurring small UI captures.
+
+ADR-08
+ | GNU AGPLv3 Open-Source Licensing
+ | Licensed under GNU AGPLv3 so any hosted or networked modifications to the gateway security layer remain open-source and auditable by the community.
+
+3. Edge Tunneling & Ingress Strategy
+Cloud-hosted Gemini requires a publicly reachable HTTPS endpoint to perform OAuth discovery and send MCP JSON-RPC calls. Enterprise GCP networking tools (Cloud IAP, Cloud VPN + Load Balancers) are excluded because they either tunnel in the wrong direction or require heavy cloud infrastructure. The gateway remains 100% tunnel-agnostic via --public-url.
+Tunnel Option
+ | Static HTTPS URL?
+ | Cost / Limits
+ | Recommended Role
+
+Cloudflare Tunnel (Named)
+ | Yes (domain on Cloudflare DNS)
+ | Free; unlimited bandwidth & zero request caps
+ | Primary Recommended Daily Setup for users who own a domain.
+
+ngrok
+ | Yes (1 free static .ngrok-free.app)
+ | Free tier (40 req/min cap); paid tiers higher
+ | Primary Zero-Domain Quickstart for instant testing without buying a domain.
+
+Tailscale Funnel
+ | Yes (https://<node>.<tailnet>.ts.net)
+ | Free on Personal plan; automatic TLS certs
+ | Alternative Zero-Domain Static URL for existing Tailscale users.
+
+Self-Hosted VPS (frp / Caddy)
+ | Yes (user-managed domain)
+ | ~$4–5/mo VPS or free-tier cloud VM
+ | 100% Sovereign Relay for users avoiding third-party tunnel providers.
+
+4. OAuth 2.1 + PKCE Security & Responsibility Split
+Gemini's Custom Connectors platform mandates OAuth 2.1 with Proof Key for Code Exchange (PKCE) and Dynamic Client Registration (DCR). The gateway abstracts all cryptographic and protocol complexity while hardening single-user boundaries across six distinct workflow phases.
+Workflow Phase
+ | Protocol & Security Mechanism
+ | Responsible Component
+
+1. Endpoint Discovery
+ | GET /.well-known/oauth-authorization-server (RFC 8414)
+ | Gateway Auth Layer (Served automatically with public tunnel base URL)
+
+2. Client Registration
+ | POST /register (DCR) + Redirect URI Allowlist
+ | Gemini Client -> Gateway (Restricted to Google OAuth & localhost callback URIs; max 20 clients)
+
+3. PKCE Challenge Gen
+ | Generates random code_verifier & SHA-256 code_challenge
+ | Google Gemini Client (Built-in)
+
+4. User Authentication
+ | Browser redirect to /authorize (GitHub OAuth default; Local/Google optional)
+ | GitHub IdP (or CSRF-protected Gateway Local Login UI)
+
+5. Token & Refresh Issue
+ | POST /token verifies code_verifier; mints JWT + rotating refresh_token
+ | Gateway Auth Layer (Persisted in encrypted state.json)
+
+6. Authorized MCP Calls
+ | POST /mcp with Bearer JWT + Single-Owner Identity Allowlist
+ | Gemini Client -> OwnerOnlyMiddleware -> Supervised stdio Proxy
+
+5. C4 Architecture Model (Levels 1–4)
+The C4 model defines the system across four abstraction levels, separating external cloud interactions from workstation trust boundaries, internal middleware, and the Python package layout.
+Level 1 — System Context: Technical creator prompts @Gateway across Gemini Web, Mobile, or Desktop; Gemini executes OAuth 2.1 + PKCE and dispatches Streamable HTTP tool calls to the workstation gateway.
+Level 2 — Container & Trust Boundaries: Outbound HTTPS Edge Tunnel forwards traffic strictly to 127.0.0.1:9191. Unauthenticated traffic fails immediately with 401 Unauthorized before touching any local stdio subprocess.
+Level 3 — Internal Gateway Components: Pluggable Auth Provider (GitHub default, Local Password, Google), OwnerOnlyMiddleware (403 on identity mismatch), selective MediaCompressionMiddleware (>250 KB threshold), and supervised FastMCP Proxy.
+Level 4 — Code & Repository Blueprint: Clean modular package layout (cli.py, gateway.py, supervisor.py, middleware/authz.py, middleware/media.py, auth/github.py, auth/local_oauth.py, auth/google.py) accompanied by Tier 1 and Tier 2 pytest suites.
+6. Verification & 4-Tier Testing Strategy
+Before connecting live Blender scenes, the gateway must pass four progressive verification tiers spanning in-memory security unit tests, reference-server integration, live tunnel smoke tests, and Gemini Apps Developer Mode staging.
+Tier
+ | Verification Scope
+ | Harness & Tooling
+ | Exit Criteria & Invariants
+
+Tier 1: Unit & Security
+ | OAuth 2.1 + PKCE math, DCR redirect_uri allowlisting, rotating refresh_token persistence, CSRF login protection, and allowlist 401/403 isolation.
+ | pytest + httpx ASGI in-memory client (no live network or tunnel required).
+ | • Unauthenticated POST /mcp returns 401.
+ • Disallowed DCR redirect_uri rejected.
+ • Refresh tokens rotate & survive restart.
+ • Non-owner GitHub user gets 403.
+
+Tier 2: Spec-Compliant Integration
+ | Streamable HTTP <-> stdio proxying, tool namespacing, subprocess crash recovery, and selective image compression.
+ | Automated pytest suite spawning the latest official @modelcontextprotocol/server-everything via stdio.
+ | • All reference tools list & execute cleanly.
+ • ImageContent >250 KB downscaled cleanly.
+ • Killed child process respawns cleanly.
+
+Tier 3: Tunnel & Protocol Smoke Test
+ | Real browser OAuth redirect loop, TLS termination, and Streamable HTTP framing over the public internet.
+ | Official @modelcontextprotocol/inspector CLI pointed at the live HTTPS tunnel URL.
+ | • Inspector auto-discovers /.well-known.
+ • GitHub OAuth + PKCE completes via tunnel.
+ • Tools execute interactively in Inspector.
+
+Tier 4: Agent Loop Staging
+ | End-to-end Gemini agent discovery, multi-step tool invocation, telemetry inspection, and multimodal vision ingestion.
+ | Gemini Apps Developer Mode (gemini.google.com/devmode) backed by @modelcontextprotocol/server-everything before Blender 5.1+.
+ | • Event Log shows clean 200 OK JSON-RPC.
+ • Gemini reads compressed ImageContent.
+ • Ready for live Blender 5.1+ daily use.
+
+7. Operational Security Guardrails & Platform Roadmap
+Operational guardrails ensure active workstation sessions remain resilient across restarts while minimizing unattended exposure.
+Persistent State & Rotating Refresh Tokens: OAuth DCR registrations, JWT signing keys, and rotating refresh tokens are persisted to an encrypted local state file (~/.local-mcp-gateway/state.json) so gateway restarts never break active Gemini sessions.
+Subprocess Supervision & Clean Teardown: Child stdio processes (uvx/npx) are monitored for unexpected exits with bounded exponential backoff and terminated cleanly via SIGTERM/SIGKILL groups when the gateway exits.
+Brute-Force & DCR Rate Limiting: Both /register and the optional local /authorize password form enforce strict per-IP rate limiting and exponential backoff.
+On-Demand Session Lifecycle: Users run the gateway and tunnel only during active workstation sessions and terminate both when stepping away, leaving zero unattended attack surface.
+Official Gemini Apps Platform Roadmap: Once the open-source gateway proves stable across personal workflows, it can serve as the reference architecture for publishing verified, remote-hosted MCP integrations on the official Google Gemini Apps platform.
+Source: Local-to-Remote_MCP_OAuth_Gateway_Architecture-v1.4.docx  |  Generated by Gemini Notebook

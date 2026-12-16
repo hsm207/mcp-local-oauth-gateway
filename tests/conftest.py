@@ -1,0 +1,83 @@
+"""Shared pytest fixtures and test helpers for the Local-to-Remote MCP OAuth Gateway."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from fastmcp import FastMCP
+from fastmcp.server.auth import AccessToken, AuthProvider
+
+from local_mcp_gateway.auth.github import DEFAULT_MAX_CLIENTS, HardenedGitHubProvider
+
+PUBLIC_URL = "https://gateway.example.test"
+
+
+class StaticTokenAuthProvider(AuthProvider):
+    """Fake AuthProvider serving a fixed mapping of bearer tokens to AccessToken objects."""
+
+    def __init__(self, tokens: dict[str, AccessToken]) -> None:
+        super().__init__(base_url=PUBLIC_URL)
+        self._tokens = dict(tokens)
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        return self._tokens.get(token)
+
+
+def make_owner_token(token: str = "tok-owner", *, login: str = "octocat", sub: str = "42") -> AccessToken:
+    """Create an AccessToken carrying the given identity claims."""
+    return AccessToken(
+        token=token,
+        client_id="test-client",
+        scopes=["read:user"],
+        claims={"sub": sub, "login": login},
+    )
+
+
+def make_provider(tmp_path: Path, *, max_clients: int = DEFAULT_MAX_CLIENTS) -> HardenedGitHubProvider:
+    """Create a HardenedGitHubProvider backed by a temporary encrypted state file."""
+    key_file = tmp_path / "test.key"
+    if not key_file.exists():
+        key_file.write_bytes(Fernet.generate_key())
+    return HardenedGitHubProvider(
+        client_id="gh-client-id",
+        client_secret="gh-client-secret",
+        base_url=PUBLIC_URL,
+        state_path=tmp_path / "state.json",
+        encryption_key=key_file.read_bytes(),
+        max_clients=max_clients,
+    )
+
+
+def make_upstream_mcp(name: str = "upstream-blender") -> FastMCP:
+    """Create a minimal in-memory FastMCP server with a ping tool."""
+    upstream = FastMCP(name)
+
+    @upstream.tool()
+    def ping(message: str) -> str:
+        """Echo message back."""
+        return f"pong:{message}"
+
+    return upstream
+
+
+@asynccontextmanager
+async def open_client(app: Any, *, timeout: float = 10.0) -> AsyncIterator[httpx.AsyncClient]:
+    """Open an ASGI httpx client inside the app lifespan in the same asyncio task."""
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url=PUBLIC_URL,
+            timeout=timeout,
+        ) as client:
+            yield client
+
+
+@pytest.fixture
+def provider(tmp_path: Path) -> HardenedGitHubProvider:
+    return make_provider(tmp_path)

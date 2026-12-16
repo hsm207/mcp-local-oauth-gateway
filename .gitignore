@@ -1,0 +1,35 @@
+# Python & virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Test & coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Gateway runtime state
+.local-mcp-gateway/
+
+# Backup bundles
+*.bundle
+
+# VM home directory & session-input artifacts
+upload/
+code-critique-20261215.md
+tdd-verdict-20261215.md
+test-suite-pruning-skill.md
+.android/
+.bash_logout
+.bashrc
+.cache/
+.gemini/
+.gitconfig
+.gradle/
+.local/
+.npm/
+.profile
