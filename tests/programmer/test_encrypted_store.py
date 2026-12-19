@@ -20,6 +20,23 @@ from local_mcp_gateway.auth.storage import (
 from tests.conftest import PUBLIC_URL, make_provider
 
 
+def _assert_private_mode(path: Path) -> None:
+    if sys.platform != "win32":
+        assert (path.stat().st_mode & 0o777) == 0o600
+
+
+async def _register_batch(provider: HardenedGitHubProvider, count: int) -> None:
+    for idx in range(count):
+        await provider.register_client(
+            OAuthClientInformationFull(
+                client_id=f"c-{idx}",
+                redirect_uris=["http://localhost:8080/callback"],
+                grant_types=["authorization_code", "refresh_token"],
+                response_types=["code"],
+            )
+        )
+
+
 def test_fernet_key_loaded_from_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     expected = Fernet.generate_key()
     monkeypatch.setenv("LOCAL_MCP_GATEWAY_KEY", expected.decode("ascii"))
@@ -32,9 +49,9 @@ def test_fernet_key_created_and_reloaded_from_sibling_key_file(tmp_path: Path, m
     key_path = state_path.with_suffix(".json.key")
 
     created = derive_or_load_fernet_key(state_path)
+
     assert key_path.exists()
-    if sys.platform != "win32":
-        assert (key_path.stat().st_mode & 0o777) == 0o600
+    _assert_private_mode(key_path)
     assert derive_or_load_fernet_key(state_path) == created
 
 
@@ -106,14 +123,7 @@ async def test_dcr_evict_callback_fires_when_exceeding_max_clients(tmp_path: Pat
             on_dcr_event=lambda event, *, client_id: events.append((event, client_id)),
         )
     )
-    for idx in range(3):
-        await provider.register_client(
-            OAuthClientInformationFull(
-                client_id=f"c-{idx}",
-                redirect_uris=["http://localhost:8080/callback"],
-                grant_types=["authorization_code", "refresh_token"],
-                response_types=["code"],
-            )
-        )
+    await _register_batch(provider, 3)
+
     assert ("evict", "c-0") in events
     assert ("register", "c-2") in events

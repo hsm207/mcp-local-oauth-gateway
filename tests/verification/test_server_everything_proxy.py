@@ -188,9 +188,10 @@ async def test_media_compression_end_to_end_via_stdio_proxy() -> None:
         assert int(saved_line.split()[-1]) > 0
 
 
-@pytest.mark.asyncio
-async def test_supervisor_crash_recovery_live_subprocess() -> None:
-    cfg = _everything_server_config()
+@asynccontextmanager
+async def _supervised_session(
+    cfg: StdioServerConfig,
+) -> AsyncIterator[tuple[list[tuple[str, dict[str, Any]]], list[asyncio.subprocess.Process], asyncio.Event]]:
     events: list[tuple[str, dict[str, Any]]] = []
     spawned: list[asyncio.subprocess.Process] = []
     spawn_ready = asyncio.Event()
@@ -200,7 +201,7 @@ async def test_supervisor_crash_recovery_live_subprocess() -> None:
         if event == "spawn":
             spawn_ready.set()
 
-    supervisor = SubprocessSupervisor([cfg], on_event=_on_event)
+    sup = SubprocessSupervisor([cfg], on_event=_on_event)
 
     async def _spawn(server_cfg: StdioServerConfig) -> asyncio.subprocess.Process:
         proc = await asyncio.create_subprocess_exec(
@@ -214,24 +215,30 @@ async def test_supervisor_crash_recovery_live_subprocess() -> None:
         spawned.append(proc)
         return proc
 
-    task = asyncio.create_task(supervisor.supervise(cfg.name, _spawn))
+    task = asyncio.create_task(sup.supervise(cfg.name, _spawn))
     try:
+        yield events, spawned, spawn_ready
+    finally:
+        await sup.shutdown(timeout_seconds=2.0)
+        await asyncio.wait_for(task, timeout=10.0)
+
+
+@pytest.mark.asyncio
+async def test_supervisor_crash_recovery_live_subprocess() -> None:
+    """Given a live supervised server, when killed, then it respawns with backoff and stops cleanly."""
+    cfg = _everything_server_config()
+
+    async with _supervised_session(cfg) as (events, spawned, spawn_ready):
         await asyncio.wait_for(spawn_ready.wait(), timeout=30.0)
         first_pid = spawned[0].pid
         spawn_ready.clear()
         spawned[0].kill()
-
         await asyncio.wait_for(spawn_ready.wait(), timeout=30.0)
         second_pid = spawned[1].pid
-        assert second_pid != first_pid
-        assert spawned[1].returncode is None
+        second_rc_alive = spawned[1].returncode
 
-        event_names = [e for e, _ in events]
-        assert event_names == ["spawn", "crash", "restart", "spawn"]
-        restart_details = next(d for e, d in events if e == "restart")
-        assert restart_details["backoff_seconds"] == cfg.initial_backoff_seconds
-    finally:
-        await supervisor.shutdown(timeout_seconds=2.0)
-        await asyncio.wait_for(task, timeout=10.0)
-
+    assert second_pid != first_pid
+    assert second_rc_alive is None
+    assert [e for e, _ in events] == ["spawn", "crash", "restart", "spawn"]
+    assert next(d for e, d in events if e == "restart")["backoff_seconds"] == cfg.initial_backoff_seconds
     assert spawned[1].returncode is not None

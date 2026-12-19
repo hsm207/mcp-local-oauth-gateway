@@ -199,22 +199,30 @@ async def test_dcr_allowed_redirect_uri_succeeds(gateway_app: Any) -> None:
         assert resp.json()["client_id"]
 
 
+async def _register_clients(provider: HardenedGitHubProvider, count: int) -> None:
+    for idx in range(count):
+        await provider.register_client(
+            OAuthClientInformationFull(
+                client_id=f"client-{idx}",
+                client_secret=f"secret-{idx}",
+                redirect_uris=["http://localhost:8080/callback"],
+                grant_types=["authorization_code", "refresh_token"],
+                response_types=["code"],
+            )
+        )
+
+
 @pytest.mark.asyncio
 async def test_dcr_max_clients_lru_eviction(tmp_path: Path) -> None:
+    """Given max_clients=3, when registering 4 clients, then oldest client is evicted."""
     small_provider = make_provider(tmp_path, max_clients=3)
-    for idx in range(4):
-        info = OAuthClientInformationFull(
-            client_id=f"client-{idx}",
-            client_secret=f"secret-{idx}",
-            redirect_uris=["http://localhost:8080/callback"],
-            grant_types=["authorization_code", "refresh_token"],
-            response_types=["code"],
-        )
-        await small_provider.register_client(info)
+
+    await _register_clients(small_provider, 4)
 
     assert await small_provider.get_client("client-0") is None
-    for idx in (1, 2, 3):
-        assert await small_provider.get_client(f"client-{idx}") is not None
+    assert await small_provider.get_client("client-1") is not None
+    assert await small_provider.get_client("client-2") is not None
+    assert await small_provider.get_client("client-3") is not None
 
 
 @pytest.mark.asyncio

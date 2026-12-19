@@ -27,13 +27,16 @@ def _top_level_imports(py_file: Path) -> set[str]:
     return found
 
 
-def test_core_modules_have_no_framework_dependencies() -> None:
+@pytest.mark.parametrize("filename", ["core.py", "supervisor.py"])
+def test_core_modules_have_no_framework_dependencies(filename: str) -> None:
+    """Given core domain modules, when inspecting imports, then zero framework packages are imported."""
     pkg_dir = Path(__file__).resolve().parents[2] / "local_mcp_gateway"
-    for filename in ("core.py", "supervisor.py"):
-        imports = _top_level_imports(pkg_dir / filename)
-        assert imports.isdisjoint(FORBIDDEN_FRAMEWORK_IMPORTS), (
-            f"{filename} violated Clean Architecture dependency rule: {imports & FORBIDDEN_FRAMEWORK_IMPORTS}"
-        )
+
+    imports = _top_level_imports(pkg_dir / filename)
+
+    assert imports.isdisjoint(FORBIDDEN_FRAMEWORK_IMPORTS), (
+        f"{filename} violated Clean Architecture dependency rule: {imports & FORBIDDEN_FRAMEWORK_IMPORTS}"
+    )
 
 
 def test_owner_policy_allows_matching_identity_case_insensitive() -> None:

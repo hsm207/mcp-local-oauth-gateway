@@ -26,6 +26,14 @@ async def test_gateway_without_auth_or_compression_serves_healthz() -> None:
     assert resp.json() == {"status": "ok", "backends": {}}
 
 
+def _status_sender(statuses: list[int]) -> object:
+    async def _send(msg: dict[str, object]) -> None:
+        if msg["type"] == "http.response.start":
+            statuses.append(int(msg["status"]))  # type: ignore[arg-type]
+
+    return _send
+
+
 @pytest.mark.asyncio
 async def test_authz_and_rate_limit_without_callbacks() -> None:
     """Given no callbacks wired, when authz/rate-limit reject, then 401/403/429 still fire."""
@@ -42,20 +50,18 @@ async def test_authz_and_rate_limit_without_callbacks() -> None:
     )
     app.add_middleware(OwnerOnlyMiddleware, allowed_owners=("octocat",))
     app.add_middleware(RegisterRateLimitMiddleware, limiter=RateLimiter(RateLimitPolicy(max_requests=1)))
+
     async with open_client(app) as client:
         unauth = await client.post("/mcp")
         reg = await client.post("/register")
         reg_429 = await client.post("/register")
-    assert (unauth.status_code, reg.status_code, reg_429.status_code) == (401, 200, 429)
-
     statuses: list[int] = []
-
-    async def _send(msg: dict[str, object]) -> None:
-        if msg["type"] == "http.response.start":
-            statuses.append(int(msg["status"]))  # type: ignore[arg-type]
-
     user = SimpleNamespace(is_authenticated=True, access_token=SimpleNamespace(claims={"login": "stranger"}))
     await OwnerOnlyMiddleware(_ok, allowed_owners=("octocat",))(
-        {"type": "http", "path": "/mcp", "user": user}, None, _send
-    )  # type: ignore[arg-type]
+        {"type": "http", "path": "/mcp", "user": user},
+        None,
+        _status_sender(statuses),  # type: ignore[arg-type]
+    )
+
+    assert (unauth.status_code, reg.status_code, reg_429.status_code) == (401, 200, 429)
     assert statuses == [403]

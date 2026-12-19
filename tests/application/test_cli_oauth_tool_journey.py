@@ -14,6 +14,8 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -47,24 +49,9 @@ def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float
     raise AssertionError("Timed out waiting for gateway /healthz to become ready")
 
 
-def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
-    port = _free_port()
+@contextmanager
+def _running_gateway(port: int, cfg_path: Path, state_path: Path) -> Iterator[subprocess.Popen[str]]:
     base_url = f"http://127.0.0.1:{port}"
-    cfg_path = tmp_path / "mcp.json"
-    cfg_path.write_text(
-        json.dumps(
-            {
-                "mcpServers": {
-                    "everything": {
-                        "command": shutil.which("npx") or "npx",
-                        "args": ["-y", "@modelcontextprotocol/server-everything", "stdio"],
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    state_path = tmp_path / "state.json"
     env = {
         **os.environ,
         "GITHUB_CLIENT_ID": "e2e-cid",
@@ -72,7 +59,6 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
         "LOCAL_MCP_GATEWAY_KEY": Fernet.generate_key().decode("ascii"),
         "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
     }
-
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -97,73 +83,90 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
     )
     try:
         _wait_for_healthz(base_url, proc)
+        yield proc
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5.0)
 
-        with httpx.Client(base_url=base_url, timeout=30.0) as client:
-            redirect_uri = f"http://localhost:{port}/callback"
-            reg = client.post(
-                "/register",
-                json={
-                    "client_name": "E2E App Client",
-                    "redirect_uris": [redirect_uri],
-                    "grant_types": ["authorization_code", "refresh_token"],
-                    "response_types": ["code"],
-                    "scope": "read:user",
-                },
-            )
-            assert reg.status_code in (200, 201), reg.text
-            client_id = reg.json()["client_id"]
 
-            verifier, challenge = _pkce_pair()
-            auth_resp = client.get(
-                "/authorize",
-                params={
-                    "client_id": client_id,
-                    "redirect_uri": redirect_uri,
-                    "response_type": "code",
-                    "scope": "read:user",
-                    "code_challenge": challenge,
-                    "code_challenge_method": "S256",
-                    "state": "e2e-state",
-                },
-                follow_redirects=False,
-            )
-            assert auth_resp.status_code in (302, 303, 307)
-            gh_state = parse_qs(urlsplit(auth_resp.headers["location"]).query)["state"][0]
+def _perform_oauth_pkce(client: httpx.Client, redirect_uri: str) -> str:
+    reg = client.post(
+        "/register",
+        json={
+            "client_name": "E2E App Client",
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "scope": "read:user",
+        },
+    )
+    assert reg.status_code in (200, 201), reg.text
+    client_id = reg.json()["client_id"]
+    verifier, challenge = _pkce_pair()
+    auth_resp = client.get(
+        "/authorize",
+        params={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "read:user",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "e2e-state",
+        },
+        follow_redirects=False,
+    )
+    assert auth_resp.status_code in (302, 303, 307)
+    gh_state = parse_qs(urlsplit(auth_resp.headers["location"]).query)["state"][0]
+    cb_resp = client.get("/auth/callback", params={"code": "e2e-gh-code", "state": gh_state}, follow_redirects=False)
+    assert cb_resp.status_code in (302, 303, 307)
+    gateway_code = parse_qs(urlsplit(cb_resp.headers["location"]).query)["code"][0]
+    tok_resp = client.post(
+        "/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": gateway_code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert tok_resp.status_code == 200, tok_resp.text
+    return str(tok_resp.json()["access_token"])
 
-            cb_resp = client.get(
-                "/auth/callback",
-                params={"code": "e2e-gh-code", "state": gh_state},
-                follow_redirects=False,
-            )
-            assert cb_resp.status_code in (302, 303, 307)
-            gateway_code = parse_qs(urlsplit(cb_resp.headers["location"]).query)["code"][0]
 
-            tok_resp = client.post(
-                "/token",
-                data={
-                    "grant_type": "authorization_code",
-                    "code": gateway_code,
-                    "redirect_uri": redirect_uri,
-                    "client_id": client_id,
-                    "code_verifier": verifier,
-                },
-            )
-            assert tok_resp.status_code == 200, tok_resp.text
-            access_token = tok_resp.json()["access_token"]
-
-            headers = {
-                "Authorization": f"Bearer {access_token}",
-                "Accept": "application/json, text/event-stream",
+def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
+    """Given a running gateway CLI and server-everything, when completing OAuth+PKCE, then echo succeeds."""
+    port = _free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    cfg_path = tmp_path / "mcp.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "everything": {
+                        "command": shutil.which("npx") or "npx",
+                        "args": ["-y", "@modelcontextprotocol/server-everything", "stdio"],
+                    }
+                }
             }
+        ),
+        encoding="utf-8",
+    )
+
+    with _running_gateway(port, cfg_path, tmp_path / "state.json"):
+        with httpx.Client(base_url=base_url, timeout=30.0) as client:
+            token = _perform_oauth_pkce(client, f"http://localhost:{port}/callback")
+            headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
             list_resp = client.post(
-                "/mcp",
-                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
-                headers=headers,
+                "/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}, headers=headers
             )
-            assert list_resp.status_code == 200
             tools = _parse_mcp_body(list_resp)["result"]["tools"]
             echo_tool = next(t for t in tools if "echo" in t["name"].lower())
-
             call_resp = client.post(
                 "/mcp",
                 json={
@@ -174,14 +177,7 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
                 },
                 headers=headers,
             )
-            assert call_resp.status_code == 200
-            assert call_resp.headers.get("X-Request-ID")
-            result = _parse_mcp_body(call_resp)["result"]
-            assert "e2e-hello" in "".join(c.get("text", "") for c in result["content"])
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5.0)
+
+    assert call_resp.status_code == 200
+    assert call_resp.headers.get("X-Request-ID")
+    assert "e2e-hello" in "".join(c.get("text", "") for c in _parse_mcp_body(call_resp)["result"]["content"])
