@@ -41,6 +41,7 @@ from tests.conftest import pkce_pair as _pkce_pair
 
 @pytest.fixture
 def gateway_app(tmp_path: Path, provider: HardenedGitHubProvider) -> Any:
+    """Given a temporary state path and provider, when requested, then return a configured gateway ASGI app."""
     config = GatewayConfig(
         public_url=PUBLIC_URL,
         allowed_owners=["octocat"],
@@ -150,6 +151,7 @@ async def _register_and_login(
 
 @pytest.mark.asyncio
 async def test_well_known_oauth_discovery(gateway_app: Any) -> None:
+    """Given the gateway app, when requesting OAuth metadata discovery, then endpoints are advertised."""
     async with open_client(gateway_app) as client:
         resp = await client.get("/.well-known/oauth-authorization-server")
         assert resp.status_code == 200
@@ -170,6 +172,7 @@ async def test_well_known_oauth_discovery(gateway_app: Any) -> None:
     ],
 )
 async def test_dcr_disallowed_redirect_uri_rejected(gateway_app: Any, bad_uri: str) -> None:
+    """Given a disallowed or spoofed redirect URI, when POST /register runs, then registration is rejected."""
     async with open_client(gateway_app) as client:
         resp = await client.post(
             "/register",
@@ -185,6 +188,7 @@ async def test_dcr_disallowed_redirect_uri_rejected(gateway_app: Any, bad_uri: s
 
 @pytest.mark.asyncio
 async def test_dcr_allowed_redirect_uri_succeeds(gateway_app: Any) -> None:
+    """Given an allowlisted loopback redirect URI, when POST /register runs, then a client_id is issued."""
     async with open_client(gateway_app) as client:
         resp = await client.post(
             "/register",
@@ -227,6 +231,7 @@ async def test_dcr_max_clients_lru_eviction(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_refresh_token_rotates_and_rejects_reuse(gateway_app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given a valid refresh token, when rotated, then a new token is issued and the old one is rejected."""
     _patch_github_http(monkeypatch)
     async with open_client(gateway_app) as client:
         client_id, rt1 = await _register_and_login(client)
@@ -248,6 +253,7 @@ async def test_refresh_token_rotates_and_rejects_reuse(gateway_app: Any, monkeyp
 
 @pytest.mark.asyncio
 async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given a rotated refresh token, when restarting the gateway with state.json, then the token stays valid."""
     _patch_github_http(monkeypatch)
     state_path = tmp_path / "state.json"
 
@@ -307,6 +313,7 @@ async def test_mcp_enforces_single_owner_authorization(tmp_path: Path, token: st
 
 @pytest.mark.asyncio
 async def test_proxy_aggregates_namespaced_tools_and_forwards_calls(tmp_path: Path) -> None:
+    """Given a namespaced upstream server, when listing and calling a tool, then the proxy forwards it."""
     config = GatewayConfig(public_url=PUBLIC_URL, state_path=tmp_path / "state.json")
     gateway = create_gateway_server(
         config,
@@ -341,6 +348,7 @@ async def test_in_memory_store_expires_entries_via_injected_clock() -> None:
 
 
 def test_compress_image_bytes_returns_honest_mime_type() -> None:
+    """Given small JPEG or non-image bytes, when checking compression, then honest MIME type is returned."""
     buf = io.BytesIO()
     Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="JPEG")
     jpeg_bytes = buf.getvalue()
@@ -356,6 +364,7 @@ def test_compress_image_bytes_returns_honest_mime_type() -> None:
 
 @pytest.mark.asyncio
 async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.LogCaptureFixture) -> None:
+    """Given invalid base64 image data, when on_call_tool runs, then a warning is logged and payload passes through."""
     middleware = MediaCompressionMiddleware(policy=MediaCompressionPolicy(threshold_bytes=10))
     bad_result = CallToolResult(content=[ImageContent(type="image", data="!!!not-base64!!!", mimeType="image/png")])
 
@@ -371,6 +380,7 @@ async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.Lo
 
 @pytest.mark.parametrize("auth_mode", ["local"])
 def test_cli_fails_fast_for_unsupported_auth_mode(auth_mode: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """Given an unsupported --auth value, when parsing CLI arguments, then CLI exits immediately."""
     with pytest.raises(SystemExit) as exc:
         cli.build_parser().parse_args(
             ["--public-url", PUBLIC_URL, "--config", "mcp.json", "--owner", "octocat", "--auth", auth_mode]
@@ -380,6 +390,7 @@ def test_cli_fails_fast_for_unsupported_auth_mode(auth_mode: str, capsys: pytest
 
 
 def test_pyproject_drops_pyjwt_and_keeps_httpx_dev_only() -> None:
+    """Given pyproject.toml, when inspecting dependencies, then pyjwt is absent and httpx is dev-only."""
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
     data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
     deps = " ".join(data["project"]["dependencies"]).lower()

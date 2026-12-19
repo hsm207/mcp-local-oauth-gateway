@@ -121,6 +121,7 @@ def test_dcr_policy_rejects_invalid_port_range() -> None:
     ],
 )
 def test_redirect_uri_rule_rejects_empty_fields_and_partial_ports(kwargs: dict[str, object]) -> None:
+    """Given empty scheme/host or partial ports, when constructing RedirectUriRule, then ValueError is raised."""
     with pytest.raises(ValueError):
         RedirectUriRule(**kwargs)  # type: ignore[arg-type]
 

@@ -100,4 +100,5 @@ def parse_mcp_response(resp: httpx.Response) -> dict[str, Any]:
 
 @pytest.fixture
 def provider(tmp_path: Path) -> HardenedGitHubProvider:
+    """Given a temporary directory, when requested, then return a fresh HardenedGitHubProvider."""
     return make_provider(tmp_path)
