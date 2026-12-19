@@ -1,8 +1,8 @@
 """Selective multimodal image compression middleware (ADR-07).
 
-Inspects outgoing ImageContent blocks returned by tools and downscales/compresses
-images exceeding the configured byte threshold (default >250 KB) to reduce
-tunnel latency without degrading small UI captures.
+Internal delivery policy inside Tool Request Proxying: compresses outgoing
+``ImageContent`` blocks strictly larger than ``threshold_bytes`` (default 250 KB)
+only when the JPEG result is strictly smaller than the original payload.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -18,16 +19,13 @@ from PIL import Image, UnidentifiedImageError
 
 from local_mcp_gateway.defaults import DEFAULT_MEDIA_THRESHOLD_BYTES
 
+__all__ = [
+    "DEFAULT_MEDIA_THRESHOLD_BYTES",
+    "MediaCompressionMiddleware",
+    "compress_image_bytes",
+]
+
 logger = logging.getLogger(__name__)
-
-
-def _detect_mime_type(raw_bytes: bytes) -> str | None:
-    """Detect the MIME type from image bytes, or return None if unrecognized."""
-    try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            return Image.MIME.get(img.format or "")
-    except (UnidentifiedImageError, OSError):
-        return None
 
 
 def compress_image_bytes(
@@ -39,8 +37,8 @@ def compress_image_bytes(
 ) -> tuple[bytes, str | None]:
     """Compress image bytes to JPEG if payload exceeds threshold_bytes.
 
-    Returns (bytes, mime_type). When unchanged, returns the original bytes and
-    the detected MIME type (or None if unrecognized) instead of assuming PNG.
+    Returns ``(bytes, mime_type)``. When unchanged, returns the original bytes and
+    the detected MIME type (or ``None`` if unrecognized) instead of assuming PNG.
     """
     if len(raw_bytes) <= threshold_bytes:
         return raw_bytes, _detect_mime_type(raw_bytes)
@@ -67,7 +65,7 @@ class MediaCompressionMiddleware(Middleware):
         threshold_bytes: int = DEFAULT_MEDIA_THRESHOLD_BYTES,
         max_dimension: int = 1600,
         jpeg_quality: int = 80,
-        on_compressed: Any | None = None,
+        on_compressed: Callable[[int, int], None] | None = None,
     ) -> None:
         self.threshold_bytes = threshold_bytes
         self.max_dimension = max_dimension
@@ -84,26 +82,50 @@ class MediaCompressionMiddleware(Middleware):
         if not content:
             return result
 
+        new_content: list[Any] | None = None
         for idx, block in enumerate(content):
-            if isinstance(block, ImageContent) and block.data:
-                try:
-                    raw = base64.b64decode(block.data)
-                except Exception as exc:
-                    logger.warning("Skipping ImageContent compression due to invalid base64 payload: %s", exc)
-                    continue
-                if len(raw) > self.threshold_bytes:
-                    compressed, mime_type = compress_image_bytes(
-                        raw,
-                        threshold_bytes=self.threshold_bytes,
-                        max_dimension=self.max_dimension,
-                        jpeg_quality=self.jpeg_quality,
-                    )
-                    if len(compressed) < len(raw) and mime_type is not None:
-                        content[idx] = ImageContent(
-                            type="image",
-                            data=base64.b64encode(compressed).decode("ascii"),
-                            mimeType=mime_type,
-                        )
-                        if self._on_compressed is not None:
-                            self._on_compressed(len(raw), len(compressed))
+            replacement = self._maybe_compress_block(block)
+            if replacement is None:
+                continue
+            if new_content is None:
+                new_content = list(content)
+            new_content[idx] = replacement
+
+        if new_content is not None:
+            result.content = new_content
         return result
+
+    def _maybe_compress_block(self, block: Any) -> ImageContent | None:
+        if not isinstance(block, ImageContent) or not block.data:
+            return None
+        try:
+            raw = base64.b64decode(block.data)
+        except Exception as exc:
+            logger.warning("Skipping ImageContent compression due to invalid base64 payload: %s", exc)
+            return None
+        if len(raw) <= self.threshold_bytes:
+            return None
+        compressed, mime_type = compress_image_bytes(
+            raw,
+            threshold_bytes=self.threshold_bytes,
+            max_dimension=self.max_dimension,
+            jpeg_quality=self.jpeg_quality,
+        )
+        if len(compressed) >= len(raw) or mime_type is None:
+            return None
+        if self._on_compressed is not None:
+            self._on_compressed(len(raw), len(compressed))
+        return ImageContent(
+            type="image",
+            data=base64.b64encode(compressed).decode("ascii"),
+            mimeType=mime_type,
+        )
+
+
+def _detect_mime_type(raw_bytes: bytes) -> str | None:
+    """Detect the MIME type from image bytes, or return None if unrecognized."""
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            return Image.MIME.get(img.format or "")
+    except (UnidentifiedImageError, OSError):
+        return None
