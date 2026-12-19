@@ -63,26 +63,6 @@ def load_mcp_servers_config(path: Path | str) -> list[StdioServerConfig]:
     return servers
 
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except PermissionError:
-        return True
-    except (ProcessLookupError, OSError):
-        return False
-
-
-def _signal_group(pid: int, sig: int) -> None:
-    try:
-        if hasattr(os, "killpg") and hasattr(os, "getpgid"):
-            os.killpg(os.getpgid(pid), sig)
-        else:
-            os.kill(pid, sig)
-    except (ProcessLookupError, PermissionError, OSError):
-        pass
-
-
 class SubprocessSupervisor:
     """Supervises stdio MCP child processes with restart backoff and graceful shutdown."""
 
@@ -156,3 +136,23 @@ class SubprocessSupervisor:
         for name, pid in list(self._pids.items()):
             _signal_group(pid, force_kill)
             self._pids.pop(name, None)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except (ProcessLookupError, OSError):
+        return False
+
+
+def _signal_group(pid: int, sig: int) -> None:
+    try:
+        if hasattr(os, "killpg") and hasattr(os, "getpgid"):
+            os.killpg(os.getpgid(pid), sig)
+        else:
+            os.kill(pid, sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
