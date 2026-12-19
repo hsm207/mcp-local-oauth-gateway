@@ -69,6 +69,7 @@ def test_build_auth_provider_rejects_unsupported_auth_mode(tmp_path: Path) -> No
 
 
 def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given valid CLI arguments, when main runs, then GatewayConfig is built and uvicorn starts."""
     cfg_file = tmp_path / "mcp.json"
     cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
     monkeypatch.setenv("GITHUB_CLIENT_ID", "cid")
@@ -111,6 +112,7 @@ def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch:
 
 
 def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a non-loopback --host flag, when main runs, then CLI exits with usage code 2."""
     cfg_file = tmp_path / "mcp.json"
     cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
     with pytest.raises(SystemExit) as exc:

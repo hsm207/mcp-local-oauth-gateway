@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -14,15 +16,26 @@ from local_mcp_gateway.middleware.authz import OwnerOnlyMiddleware
 from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from tests.conftest import PUBLIC_URL, open_client
 
+HTTP_OK = 200
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+HTTP_TOO_MANY_REQUESTS = 429
+
+
+async def _ok(_request: Request) -> JSONResponse:
+    return JSONResponse({"ok": True})
+
 
 @pytest.mark.asyncio
 async def test_gateway_without_auth_or_compression_serves_healthz() -> None:
     """Given compression disabled and no auth, when GET /healthz runs, then it returns 200 ok."""
     cfg = GatewayConfig(public_url=PUBLIC_URL, enable_media_compression=False)
     app = create_gateway_app(cfg, GatewayRuntimeOptions(client_factories={}))
+
     async with open_client(app) as client:
         resp = await client.get("/healthz")
-    assert resp.status_code == 200
+
+    assert resp.status_code == HTTP_OK
     assert resp.json() == {"status": "ok", "backends": {}}
 
 
@@ -35,33 +48,40 @@ def _status_sender(statuses: list[int]) -> object:
 
 
 @pytest.mark.asyncio
-async def test_authz_and_rate_limit_without_callbacks() -> None:
-    """Given no callbacks wired, when authz/rate-limit reject, then 401/403/429 still fire."""
-    from types import SimpleNamespace
-
-    async def _ok(_request: Request) -> JSONResponse:
-        return JSONResponse({"ok": True})
-
-    app = Starlette(
-        routes=[
-            Route("/mcp", endpoint=_ok, methods=["POST"]),
-            Route("/register", endpoint=_ok, methods=["POST"]),
-        ]
-    )
+async def test_authz_middleware_returns_401_without_callback() -> None:
+    """Given no callback wired, when an unauthenticated request hits /mcp, then 401 is returned."""
+    app = Starlette(routes=[Route("/mcp", endpoint=_ok, methods=["POST"])])
     app.add_middleware(OwnerOnlyMiddleware, allowed_owners=("octocat",))
-    app.add_middleware(RegisterRateLimitMiddleware, limiter=RateLimiter(RateLimitPolicy(max_requests=1)))
 
     async with open_client(app) as client:
-        unauth = await client.post("/mcp")
-        reg = await client.post("/register")
-        reg_429 = await client.post("/register")
+        resp = await client.post("/mcp")
+
+    assert resp.status_code == HTTP_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_authz_middleware_returns_403_for_non_owner_without_callback() -> None:
+    """Given no callback wired, when a non-Owner hits /mcp, then 403 is returned."""
     statuses: list[int] = []
     user = SimpleNamespace(is_authenticated=True, access_token=SimpleNamespace(claims={"login": "stranger"}))
+
     await OwnerOnlyMiddleware(_ok, allowed_owners=("octocat",))(
         {"type": "http", "path": "/mcp", "user": user},
         None,
         _status_sender(statuses),  # type: ignore[arg-type]
     )
 
-    assert (unauth.status_code, reg.status_code, reg_429.status_code) == (401, 200, 429)
-    assert statuses == [403]
+    assert statuses == [HTTP_FORBIDDEN]
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_middleware_returns_429_without_callback() -> None:
+    """Given no callback wired, when POST /register exceeds limit, then 429 is returned."""
+    app = Starlette(routes=[Route("/register", endpoint=_ok, methods=["POST"])])
+    app.add_middleware(RegisterRateLimitMiddleware, limiter=RateLimiter(RateLimitPolicy(max_requests=1)))
+
+    async with open_client(app) as client:
+        await client.post("/register")
+        resp = await client.post("/register")
+
+    assert resp.status_code == HTTP_TOO_MANY_REQUESTS

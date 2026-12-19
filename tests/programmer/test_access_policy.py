@@ -56,7 +56,9 @@ def test_owner_policy_enforces_case_insensitive_allowlist(claims: dict[str, str]
 
 
 def test_owner_policy_empty_allowlist_denies_by_default() -> None:
+    """Given an empty allowlist, when checking any identity, then access is denied."""
     policy = OwnerPolicy(allowed_owners=())
+
     assert policy.is_allowed({"login": "anyone"}) is False
     assert policy.is_allowed({"sub": "1"}) is False
 
@@ -91,6 +93,7 @@ def test_dcr_policy_exact_scheme_host_and_port_range(uri: str, allowed: bool) ->
 
 
 def test_dcr_policy_lru_eviction_order() -> None:
+    """Given max_clients=2, when recording c3 after touching c1, then c2 is evicted."""
     policy = DcrPolicy(
         allowed_rules=(RedirectUriRule(scheme="http", host="localhost", min_port=1, max_port=65535),),
         max_clients=2,
@@ -107,6 +110,7 @@ def test_dcr_policy_lru_eviction_order() -> None:
 
 
 def test_dcr_policy_rejects_invalid_port_range() -> None:
+    """Given an inverted port range, when constructing RedirectUriRule, then ValueError is raised."""
     with pytest.raises(ValueError):
         RedirectUriRule(scheme="http", host="localhost", min_port=9000, max_port=8000)
 

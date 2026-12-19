@@ -106,6 +106,7 @@ def _find_tool(tools: list[dict[str, Any]], *, name_substring: str) -> dict[str,
 
 @pytest.mark.asyncio
 async def test_server_everything_list_and_execute_via_streamable_http() -> None:
+    """Given server-everything over stdio, when listing and calling tools via /mcp, then calls succeed and record metrics."""
     recorder = ObservabilityRecorder()
     async with _open_gateway([_everything_server_config()], recorder=recorder) as client:
         init_res = await _rpc_call(

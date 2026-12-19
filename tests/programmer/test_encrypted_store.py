@@ -38,12 +38,14 @@ async def _register_batch(provider: HardenedGitHubProvider, count: int) -> None:
 
 
 def test_fernet_key_loaded_from_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given LOCAL_MCP_GATEWAY_KEY is set, when deriving key, then the env key is returned."""
     expected = Fernet.generate_key()
     monkeypatch.setenv("LOCAL_MCP_GATEWAY_KEY", expected.decode("ascii"))
     assert derive_or_load_fernet_key(tmp_path / "state.json") == expected
 
 
 def test_fernet_key_created_and_reloaded_from_sibling_key_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given no env key, when deriving key twice, then a sibling key file is created and reloaded."""
     monkeypatch.delenv("LOCAL_MCP_GATEWAY_KEY", raising=False)
     state_path = tmp_path / "state.json"
     key_path = state_path.with_suffix(".json.key")
@@ -71,6 +73,7 @@ def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -
 
 
 def test_write_snapshot_cleans_temp_file_on_write_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given os.replace fails, when writing a snapshot, then the temp file is cleaned up."""
     store = PersistentEncryptedStore(state_path=tmp_path / "state.json", encryption_key=Fernet.generate_key())
 
     def boom(_src: str, _dst: Path) -> None:
@@ -111,6 +114,7 @@ def test_github_provider_accepts_explicit_jwt_signing_key(tmp_path: Path) -> Non
 
 @pytest.mark.asyncio
 async def test_register_client_rejects_empty_redirect_uris(tmp_path: Path) -> None:
+    """Given empty redirect_uris, when registering a client, then RegistrationError is raised."""
     provider = make_provider(tmp_path)
     info = OAuthClientInformationFull(client_id="empty-uris", redirect_uris=[])
     with pytest.raises(RegistrationError):
@@ -119,6 +123,7 @@ async def test_register_client_rejects_empty_redirect_uris(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_dcr_evict_callback_fires_when_exceeding_max_clients(tmp_path: Path) -> None:
+    """Given max_clients=2, when registering 3 clients, then evict and register callbacks fire."""
     events: list[tuple[str, str]] = []
     provider = HardenedGitHubProvider(
         GitHubAuthConfig(
