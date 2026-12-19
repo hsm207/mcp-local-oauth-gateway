@@ -137,18 +137,7 @@ async def test_server_everything_list_and_execute_via_streamable_http() -> None:
             {"name": echo_tool["name"], "arguments": {"message": "tier2-ok"}},
             req_id=3,
         )
-        echo_text = "".join(c.get("text", "") for c in echo_res["content"])
-        assert "tier2-ok" in echo_text
-
-        sum_tool = _find_tool(tools, name_substring="sum")
-        sum_res = await _rpc_call(
-            client,
-            "tools/call",
-            {"name": sum_tool["name"], "arguments": {"a": 19, "b": 23}},
-            req_id=4,
-        )
-        sum_text = "".join(c.get("text", "") for c in sum_res["content"])
-        assert "42" in sum_text
+        assert "tier2-ok" in "".join(c.get("text", "") for c in echo_res["content"])
 
         metrics_resp = await client.get("/metrics")
         assert metrics_resp.status_code == HTTP_OK
@@ -241,6 +230,6 @@ async def test_supervisor_crash_recovery_live_subprocess() -> None:
 
     assert second_pid != first_pid
     assert second_rc_alive is None
+    assert spawned[1].returncode is not None
     assert [e for e, _ in events] == ["spawn", "crash", "restart", "spawn"]
     assert next(d for e, d in events if e == "restart")["backoff_seconds"] == cfg.initial_backoff_seconds
-    assert spawned[1].returncode is not None

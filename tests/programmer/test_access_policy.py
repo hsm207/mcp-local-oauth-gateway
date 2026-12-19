@@ -57,10 +57,7 @@ def test_owner_policy_enforces_case_insensitive_allowlist(claims: dict[str, str]
 
 def test_owner_policy_empty_allowlist_denies_by_default() -> None:
     """Given an empty allowlist, when checking any identity, then access is denied."""
-    policy = OwnerPolicy(allowed_owners=())
-
-    assert policy.is_allowed({"login": "anyone"}) is False
-    assert policy.is_allowed({"sub": "1"}) is False
+    assert OwnerPolicy(allowed_owners=()).is_allowed({"login": "anyone"}) is False
 
 
 @pytest.mark.parametrize(

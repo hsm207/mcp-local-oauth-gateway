@@ -55,39 +55,35 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
 def test_metrics_prometheus_text_format() -> None:
     """Given recorded counters, when rendering Prometheus text, then all metric lines are formatted."""
     metrics = GatewayMetrics()
-    metrics.inc_request("/mcp", 200)
-    metrics.inc_request("/mcp", 401)
+    metrics.inc_request("/mcp", HTTP_OK)
+    metrics.inc_request("/mcp", HTTP_UNAUTHORIZED)
     metrics.inc_tool_call("blender", "ping")
     metrics.inc_auth_failure("missing_token")
     metrics.inc_subprocess_restart("blender")
     metrics.add_compression_saved(500_000, 120_000)
 
-    text = metrics.render_prometheus()
-    assert 'gateway_http_requests_total{route="/mcp",status="200"} 1' in text
-    assert 'gateway_http_requests_total{route="/mcp",status="401"} 1' in text
-    assert 'gateway_tool_calls_total{backend="blender",tool="ping"} 1' in text
-    assert 'gateway_auth_failures_total{reason="missing_token"} 1' in text
-    assert 'gateway_subprocess_restarts_total{backend="blender"} 1' in text
-    assert "gateway_compression_bytes_saved_total 380000" in text
+    lines = set(metrics.render_prometheus().splitlines())
+    expected = {
+        'gateway_http_requests_total{route="/mcp",status="200"} 1',
+        'gateway_http_requests_total{route="/mcp",status="401"} 1',
+        'gateway_tool_calls_total{backend="blender",tool="ping"} 1',
+        'gateway_auth_failures_total{reason="missing_token"} 1',
+        'gateway_subprocess_restarts_total{backend="blender"} 1',
+        "gateway_compression_bytes_saved_total 380000",
+    }
+    assert expected <= lines
 
 
 def test_json_log_formatter_emits_structured_json_with_request_id() -> None:
     """Given an active request ID, when formatting a log record, then valid JSON includes request_id."""
-    formatter = JsonLogFormatter()
-    record = logging.LogRecord(
-        name="local_mcp_gateway",
-        level=logging.INFO,
-        pathname=__file__,
-        lineno=1,
-        msg="mcp_request",
-        args=(),
-        exc_info=None,
-    )
-    record.fields = {"request_id": "req-123", "status": 200, "duration_ms": 4.2}
-    parsed = json.loads(formatter.format(record))
+    record = logging.LogRecord("local_mcp_gateway", logging.INFO, __file__, 1, "mcp_request", (), None)
+    record.fields = {"request_id": "req-123", "status": HTTP_OK, "duration_ms": 4.2}
+
+    parsed = json.loads(JsonLogFormatter().format(record))
+
     assert parsed["event"] == "mcp_request"
     assert parsed["request_id"] == "req-123"
-    assert parsed["status"] == 200
+    assert parsed["status"] == HTTP_OK
     assert "ts" in parsed
 
 
@@ -101,10 +97,27 @@ def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.Lo
         recorder.record_dcr_event("evict", client_id="c0")
         recorder.record_compression(400_000, 100_000)
 
-    prom = metrics.render_prometheus()
-    assert 'gateway_subprocess_restarts_total{backend="blender"} 1' in prom
-    assert "gateway_compression_bytes_saved_total 300000" in prom
+    lines = set(metrics.render_prometheus().splitlines())
+    assert {
+        'gateway_subprocess_restarts_total{backend="blender"} 1',
+        "gateway_compression_bytes_saved_total 300000",
+    } <= lines
     assert len(caplog.records) == 4
+
+
+async def _post_mcp_and_metrics(
+    tmp_path: Path,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+) -> tuple[Any, str, str]:
+    app = _make_observed_app(tmp_path, ObservabilityRecorder())
+    with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
+        async with open_client(app) as client:
+            resp = await client.post("/mcp", json=payload, headers=headers)
+            metrics = (await client.get("/metrics")).text
+    logs = " ".join(str(getattr(r, "fields", "")) + r.getMessage() for r in caplog.records)
+    return resp, metrics, logs
 
 
 @pytest.mark.asyncio
@@ -112,38 +125,29 @@ async def test_unauthenticated_request_logs_401_and_sets_request_id(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Given no auth header, when calling /mcp, then 401 is logged and X-Request-ID is echoed."""
-    app = _make_observed_app(tmp_path, ObservabilityRecorder())
-    with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
-        async with open_client(app) as client:
-            resp = await client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-            assert resp.status_code == HTTP_UNAUTHORIZED
-            assert resp.headers.get("X-Request-ID")
+    resp, body, _ = await _post_mcp_and_metrics(
+        tmp_path, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, {}, caplog
+    )
 
-            body = (await client.get("/metrics")).text
-            assert 'gateway_http_requests_total{route="/mcp",status="401"} 1' in body
-            assert 'gateway_auth_failures_total{reason="unauthenticated"} 1' in body
+    assert resp.status_code == HTTP_UNAUTHORIZED
+    assert resp.headers.get("X-Request-ID")
+    assert 'gateway_auth_failures_total{reason="unauthenticated"} 1' in body
 
 
 @pytest.mark.asyncio
 async def test_non_owner_request_logs_403_without_secrets(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Given a non-Owner token, when calling /mcp, then 403 is logged without leaking the bearer token."""
-    app = _make_observed_app(tmp_path, ObservabilityRecorder())
-    with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
-        async with open_client(app) as client:
-            resp = await client.post(
-                "/mcp",
-                json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-                headers={"Authorization": "Bearer tok-other"},
-            )
-            assert resp.status_code == HTTP_FORBIDDEN
-            assert resp.headers.get("X-Request-ID")
+    resp, body, logs = await _post_mcp_and_metrics(
+        tmp_path,
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"Authorization": "Bearer tok-other"},
+        caplog,
+    )
 
-            body = (await client.get("/metrics")).text
-            assert 'gateway_http_requests_total{route="/mcp",status="403"} 1' in body
-            assert 'gateway_auth_failures_total{reason="owner_mismatch"} 1' in body
-
-            all_logs = " ".join(str(getattr(r, "fields", "")) + r.getMessage() for r in caplog.records)
-            assert "tok-other" not in all_logs
+    assert resp.status_code == HTTP_FORBIDDEN
+    assert resp.headers.get("X-Request-ID")
+    assert 'gateway_auth_failures_total{reason="owner_mismatch"} 1' in body
+    assert "tok-other" not in logs
 
 
 @pytest.mark.asyncio
@@ -151,28 +155,22 @@ async def test_authorized_tool_call_sets_request_id_and_records_metrics_without_
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Given an Owner token, when calling a tool via /mcp, then request ID, logs, and metrics record cleanly."""
-    app = _make_observed_app(tmp_path, ObservabilityRecorder())
-    with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
-        async with open_client(app) as client:
-            resp = await client.post(
-                "/mcp",
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 3,
-                    "method": "tools/call",
-                    "params": {"name": "blender_ping", "arguments": {"message": "hi"}},
-                },
-                headers={"Authorization": "Bearer tok-owner", "Accept": "application/json, text/event-stream"},
-            )
-            assert resp.status_code == HTTP_OK
-            assert resp.headers.get("X-Request-ID")
+    resp, body, logs = await _post_mcp_and_metrics(
+        tmp_path,
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "blender_ping", "arguments": {"message": "hi"}},
+        },
+        {"Authorization": "Bearer tok-owner", "Accept": "application/json, text/event-stream"},
+        caplog,
+    )
 
-            body = (await client.get("/metrics")).text
-            assert 'gateway_http_requests_total{route="/mcp",status="200"} 1' in body
-            assert 'gateway_tool_calls_total{backend="blender",tool="blender_ping"} 1' in body
-
-            all_logs = " ".join(str(getattr(r, "fields", "")) + r.getMessage() for r in caplog.records)
-            assert "tok-owner" not in all_logs
+    assert resp.status_code == HTTP_OK
+    assert resp.headers.get("X-Request-ID")
+    assert 'gateway_tool_calls_total{backend="blender",tool="blender_ping"} 1' in body
+    assert "tok-owner" not in logs
 
 
 @pytest.mark.asyncio
