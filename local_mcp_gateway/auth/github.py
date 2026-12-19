@@ -21,11 +21,15 @@ from mcp.shared.auth import OAuthClientInformationFull
 
 from local_mcp_gateway.auth.storage import (
     DCR_LRU_ENTRY,
-    DEFAULT_STATE_PATH,
     JWT_SIGNING_KEY_ENTRY,
     PersistentEncryptedStore,
 )
 from local_mcp_gateway.core import DcrPolicy, RedirectUriRule
+from local_mcp_gateway.defaults import (
+    DEFAULT_ALLOWED_REDIRECT_RULES,
+    DEFAULT_MAX_CLIENTS,
+    DEFAULT_STATE_PATH,
+)
 
 __all__ = [
     "DEFAULT_ALLOWED_REDIRECT_RULES",
@@ -34,16 +38,7 @@ __all__ = [
     "HardenedGitHubProvider",
 ]
 
-DEFAULT_MAX_CLIENTS = 20
-
-DEFAULT_ALLOWED_REDIRECT_RULES: tuple[RedirectUriRule, ...] = (
-    RedirectUriRule(scheme="http", host="localhost", min_port=1, max_port=65535),
-    RedirectUriRule(scheme="http", host="127.0.0.1", min_port=1, max_port=65535),
-    RedirectUriRule(scheme="https", host="gemini.google.com"),
-    RedirectUriRule(scheme="https", host="oauth.google.com"),
-    RedirectUriRule(scheme="https", host="accounts.google.com"),
-    RedirectUriRule(scheme="https", host="vertexaisearch.cloud.google.com"),
-)
+MAX_LOGGED_URI_LENGTH = 200
 
 
 class HardenedGitHubProvider(GitHubProvider):
@@ -81,7 +76,7 @@ class HardenedGitHubProvider(GitHubProvider):
             client_id=client_id,
             client_secret=client_secret,
             base_url=base_url,
-            allowed_client_redirect_uris=[rule.to_fastmcp_pattern() for rule in rules],
+            allowed_client_redirect_uris=[_to_fastmcp_pattern(rule) for rule in rules],
             client_storage=self.state_store,
             jwt_signing_key=signing_key,
             required_scopes=required_scopes or ["read:user"],
@@ -110,10 +105,13 @@ class HardenedGitHubProvider(GitHubProvider):
                 error_description="At least one redirect_uri is required.",
             )
         for uri in redirect_uris:
-            if not self.dcr_policy.is_redirect_uri_allowed(str(uri)):
+            raw_uri = str(uri)
+            if not self.dcr_policy.is_redirect_uri_allowed(raw_uri):
                 raise RegistrationError(
                     error="invalid_redirect_uri",
-                    error_description=f"redirect_uri '{uri}' is not in the gateway allowlist.",
+                    error_description=(
+                        f"redirect_uri '{raw_uri[:MAX_LOGGED_URI_LENGTH]}' is not in the gateway allowlist."
+                    ),
                 )
 
     async def _record_and_evict_client(self, client_id: str) -> None:
@@ -145,6 +143,13 @@ class HardenedGitHubProvider(GitHubProvider):
         meta = self.state_store.get_sync_meta(DCR_LRU_ENTRY) or {}
         ids = meta.get("order", [])
         return [cid for cid in ids if isinstance(cid, str)]
+
+
+def _to_fastmcp_pattern(rule: RedirectUriRule) -> str:
+    """Format a RedirectUriRule as an allowlist pattern for FastMCP's OAuthProxy."""
+    if rule.min_port is not None:
+        return f"{rule.scheme}://{rule.host}:*"
+    return f"{rule.scheme}://{rule.host}/*"
 
 
 def _load_or_create_jwt_signing_key(state_store: PersistentEncryptedStore, explicit_key: str | bytes | None) -> bytes:

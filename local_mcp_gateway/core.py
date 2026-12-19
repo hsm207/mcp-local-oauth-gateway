@@ -92,12 +92,6 @@ class RedirectUriRule:
             return port is not None and self.min_port <= port <= self.max_port
         return port is None
 
-    def to_fastmcp_pattern(self) -> str:
-        """Return an allowlist pattern string suitable for FastMCP's OAuthProxy."""
-        if self.min_port is not None:
-            return f"{self.scheme}://{self.host}:*"
-        return f"{self.scheme}://{self.host}/*"
-
 
 @dataclass(frozen=True, slots=True)
 class DcrPolicy:

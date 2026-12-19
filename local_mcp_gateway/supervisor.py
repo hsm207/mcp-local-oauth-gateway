@@ -18,13 +18,13 @@ from pathlib import Path
 from typing import Any
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class StdioServerConfig:
-    """Configuration for a single upstream stdio MCP server."""
+    """Immutable configuration for a single upstream stdio MCP server."""
 
     name: str
     command: str
-    args: list[str] = field(default_factory=list)
+    args: tuple[str, ...] | list[str] = field(default_factory=tuple)
     env: dict[str, str] = field(default_factory=dict)
     cwd: str | None = None
     max_restarts: int = 5
