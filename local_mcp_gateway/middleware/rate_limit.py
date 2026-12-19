@@ -8,7 +8,7 @@ from collections.abc import Callable
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
+from local_mcp_gateway.core import RateLimiter
 
 __all__ = ["RegisterRateLimitMiddleware"]
 
@@ -21,11 +21,10 @@ class RegisterRateLimitMiddleware:
         app: ASGIApp,
         *,
         limiter: RateLimiter | None = None,
-        policy: RateLimitPolicy | None = None,
         on_rate_limited: Callable[[str, int], None] | None = None,
     ) -> None:
         self.app = app
-        self.limiter = limiter if limiter is not None else RateLimiter(policy)
+        self.limiter = limiter if limiter is not None else RateLimiter()
         self._on_rate_limited = on_rate_limited
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

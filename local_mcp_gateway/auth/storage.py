@@ -161,17 +161,13 @@ class PersistentEncryptedStore(BaseStore):
         self,
         state_path: Path | str = DEFAULT_STATE_PATH,
         encryption_key: str | bytes | None = None,
-        *,
-        memory: InMemoryStore | None = None,
-        codec: FernetCodec | None = None,
     ) -> None:
         super().__init__()
         self.state_path = Path(state_path).expanduser()
-        self._codec = codec or FernetCodec.from_path(self.state_path, encryption_key)
+        self._codec = FernetCodec.from_path(self.state_path, encryption_key)
         self._state_lock = threading.Lock()
         self._io_lock = threading.Lock()
-        initial = self._read_from_disk() if memory is None else None
-        self._memory = memory if memory is not None else InMemoryStore(initial)
+        self._memory = InMemoryStore(self._read_from_disk())
         self._generation = 0
         self._flushed_generation = 0
 

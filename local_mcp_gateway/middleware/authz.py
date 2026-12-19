@@ -8,11 +8,20 @@ Enforces strict single-owner isolation on protected MCP endpoints (/mcp):
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from local_mcp_gateway.core import OwnerPolicy
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerAuthzOptions:
+    """Optional configuration for ``OwnerOnlyMiddleware``."""
+
+    protected_paths: tuple[str, ...] = ("/mcp",)
+    on_auth_failure: Callable[[int, str], None] | None = None
 
 
 class OwnerOnlyMiddleware:
@@ -23,13 +32,13 @@ class OwnerOnlyMiddleware:
         app: ASGIApp,
         *,
         allowed_owners: Iterable[str],
-        protected_paths: tuple[str, ...] = ("/mcp",),
-        on_auth_failure: Callable[[int, str], None] | None = None,
+        options: OwnerAuthzOptions | None = None,
     ) -> None:
+        opts = options if options is not None else OwnerAuthzOptions()
         self.app = app
         self.policy = OwnerPolicy.from_iterable(allowed_owners)
-        self.protected_paths = protected_paths
-        self._on_auth_failure = on_auth_failure
+        self.protected_paths = opts.protected_paths
+        self._on_auth_failure = opts.on_auth_failure
 
     def _is_protected(self, path: str) -> bool:
         return any(path == p or path.startswith(p + "/") for p in self.protected_paths)

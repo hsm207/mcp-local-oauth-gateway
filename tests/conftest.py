@@ -16,7 +16,7 @@ from cryptography.fernet import Fernet
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider
 
-from local_mcp_gateway.auth.github import HardenedGitHubProvider
+from local_mcp_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
 from local_mcp_gateway.defaults import DEFAULT_MAX_CLIENTS
 
 PUBLIC_URL = "https://gateway.example.test"
@@ -49,12 +49,14 @@ def make_provider(tmp_path: Path, *, max_clients: int = DEFAULT_MAX_CLIENTS) -> 
     if not key_file.exists():
         key_file.write_bytes(Fernet.generate_key())
     return HardenedGitHubProvider(
-        client_id="gh-client-id",
-        client_secret="gh-client-secret",
-        base_url=PUBLIC_URL,
-        state_path=tmp_path / "state.json",
-        encryption_key=key_file.read_bytes(),
-        max_clients=max_clients,
+        GitHubAuthConfig(
+            client_id="gh-client-id",
+            client_secret="gh-client-secret",
+            base_url=PUBLIC_URL,
+            state_path=tmp_path / "state.json",
+            encryption_key=key_file.read_bytes(),
+            max_clients=max_clients,
+        )
     )
 
 

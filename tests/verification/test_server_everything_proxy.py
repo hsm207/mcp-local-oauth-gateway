@@ -28,7 +28,7 @@ from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
 from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, open_client
 from tests.conftest import parse_mcp_response as _parse_mcp_response
 
-IMAGE_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "image_server.py"
+IMAGE_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "image_server.py"
 THRESHOLD_BYTES = 250 * 1024
 
 

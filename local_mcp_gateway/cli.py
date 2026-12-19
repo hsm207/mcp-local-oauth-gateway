@@ -10,7 +10,7 @@ from pathlib import Path
 import uvicorn
 from fastmcp.server.auth import AuthProvider
 
-from local_mcp_gateway.auth.github import HardenedGitHubProvider
+from local_mcp_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
 from local_mcp_gateway.defaults import DEFAULT_STATE_PATH
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import ObservabilityRecorder, configure_json_logging
@@ -95,11 +95,13 @@ def _build_github_provider(
     if not client_id or not client_secret:
         raise SystemExit("GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be set for --auth github.")
     return HardenedGitHubProvider(
-        client_id=client_id,
-        client_secret=client_secret,
-        base_url=config.public_url,
-        state_path=config.state_path,
-        on_dcr_event=on_dcr_event,
+        GitHubAuthConfig(
+            client_id=client_id,
+            client_secret=client_secret,
+            base_url=config.public_url,
+            state_path=config.state_path,
+            on_dcr_event=on_dcr_event,
+        )
     )
 
 

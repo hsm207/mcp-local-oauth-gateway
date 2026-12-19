@@ -12,6 +12,7 @@ import asyncio
 import base64
 import secrets
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,53 +36,55 @@ __all__ = [
     "DEFAULT_ALLOWED_REDIRECT_RULES",
     "DEFAULT_MAX_CLIENTS",
     "DEFAULT_STATE_PATH",
+    "GitHubAuthConfig",
     "HardenedGitHubProvider",
 ]
 
 MAX_LOGGED_URI_LENGTH = 200
 
 
+@dataclass(frozen=True, slots=True)
+class GitHubAuthConfig:
+    """Immutable configuration bundle for ``HardenedGitHubProvider``."""
+
+    client_id: str
+    client_secret: str
+    base_url: str
+    state_path: Path | str = DEFAULT_STATE_PATH
+    encryption_key: str | bytes | None = None
+    state_store: PersistentEncryptedStore | None = None
+    allowed_rules: Sequence[RedirectUriRule] | None = None
+    max_clients: int = DEFAULT_MAX_CLIENTS
+    jwt_signing_key: str | bytes | None = None
+    required_scopes: tuple[str, ...] = ("read:user",)
+    require_authorization_consent: bool = False
+    on_dcr_event: Callable[..., None] | None = None
+
+
 class HardenedGitHubProvider(GitHubProvider):
     """GitHubProvider hardened with encrypted persistence, strict DCR rules, and LRU cap."""
 
-    def __init__(
-        self,
-        *,
-        client_id: str,
-        client_secret: str,
-        base_url: str,
-        state_path: Path | str = DEFAULT_STATE_PATH,
-        encryption_key: str | bytes | None = None,
-        state_store: PersistentEncryptedStore | None = None,
-        allowed_rules: Sequence[RedirectUriRule] | None = None,
-        max_clients: int = DEFAULT_MAX_CLIENTS,
-        jwt_signing_key: str | bytes | None = None,
-        required_scopes: list[str] | None = None,
-        require_authorization_consent: bool = False,
-        on_dcr_event: Callable[..., None] | None = None,
-        **kwargs: Any,
-    ) -> None:
+    def __init__(self, config: GitHubAuthConfig) -> None:
         self.state_store = (
-            state_store
-            if state_store is not None
-            else PersistentEncryptedStore(state_path=state_path, encryption_key=encryption_key)
+            config.state_store
+            if config.state_store is not None
+            else PersistentEncryptedStore(state_path=config.state_path, encryption_key=config.encryption_key)
         )
-        rules = tuple(allowed_rules) if allowed_rules is not None else DEFAULT_ALLOWED_REDIRECT_RULES
-        self.dcr_policy = DcrPolicy(allowed_rules=rules, max_clients=max_clients)
-        self._on_dcr_event = on_dcr_event
+        rules = tuple(config.allowed_rules) if config.allowed_rules is not None else DEFAULT_ALLOWED_REDIRECT_RULES
+        self.dcr_policy = DcrPolicy(allowed_rules=rules, max_clients=config.max_clients)
+        self._on_dcr_event = config.on_dcr_event
         self._lru_lock = asyncio.Lock()
-        signing_key = _load_or_create_jwt_signing_key(self.state_store, jwt_signing_key)
+        signing_key = _load_or_create_jwt_signing_key(self.state_store, config.jwt_signing_key)
 
         super().__init__(
-            client_id=client_id,
-            client_secret=client_secret,
-            base_url=base_url,
+            client_id=config.client_id,
+            client_secret=config.client_secret,
+            base_url=config.base_url,
             allowed_client_redirect_uris=[_to_fastmcp_pattern(rule) for rule in rules],
             client_storage=self.state_store,
             jwt_signing_key=signing_key,
-            required_scopes=required_scopes or ["read:user"],
-            require_authorization_consent=require_authorization_consent,
-            **kwargs,
+            required_scopes=list(config.required_scopes),
+            require_authorization_consent=config.require_authorization_consent,
         )
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:

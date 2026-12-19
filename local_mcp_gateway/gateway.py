@@ -22,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from local_mcp_gateway.core import RateLimitPolicy
+from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
 from local_mcp_gateway.defaults import (
     DEFAULT_DCR_RATE_LIMIT_PER_MIN,
     DEFAULT_DCR_RATE_WINDOW_SECONDS,
@@ -31,11 +31,12 @@ from local_mcp_gateway.defaults import (
     DEFAULT_READINESS_TIMEOUT_SECONDS,
     DEFAULT_STATE_PATH,
 )
-from local_mcp_gateway.middleware.authz import OwnerOnlyMiddleware
-from local_mcp_gateway.middleware.media import MediaCompressionMiddleware
+from local_mcp_gateway.middleware.authz import OwnerAuthzOptions, OwnerOnlyMiddleware
+from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy
 from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from local_mcp_gateway.observability import (
     ObservabilityRecorder,
+    ObservedRouteOptions,
     RequestObservabilityMiddleware,
     build_healthz_response,
     build_metrics_response,
@@ -125,7 +126,7 @@ def create_gateway_server(
     if config.enable_media_compression:
         mcp.add_middleware(
             MediaCompressionMiddleware(
-                threshold_bytes=config.media_threshold_bytes,
+                policy=MediaCompressionPolicy(threshold_bytes=config.media_threshold_bytes),
                 on_compressed=opts.observability.record_compression if opts.observability else None,
             )
         )
@@ -169,8 +170,7 @@ def _build_middleware(
         ASGIMiddleware(
             RequestObservabilityMiddleware,
             recorder=recorder,
-            backend_names=backend_names,
-            observed_paths=("/mcp",),
+            options=ObservedRouteOptions(backend_names=backend_names, observed_paths=("/mcp",)),
         )
     ]
     if opts.auth_provider is not None or config.allowed_owners:
@@ -178,17 +178,21 @@ def _build_middleware(
             ASGIMiddleware(
                 OwnerOnlyMiddleware,
                 allowed_owners=config.allowed_owners,
-                protected_paths=("/mcp",),
-                on_auth_failure=recorder.record_auth_failure,
+                options=OwnerAuthzOptions(
+                    protected_paths=("/mcp",),
+                    on_auth_failure=recorder.record_auth_failure,
+                ),
             )
         )
     if opts.auth_provider is not None:
         middleware.append(
             ASGIMiddleware(
                 RegisterRateLimitMiddleware,
-                policy=RateLimitPolicy(
-                    max_requests=DEFAULT_DCR_RATE_LIMIT_PER_MIN,
-                    window_seconds=DEFAULT_DCR_RATE_WINDOW_SECONDS,
+                limiter=RateLimiter(
+                    RateLimitPolicy(
+                        max_requests=DEFAULT_DCR_RATE_LIMIT_PER_MIN,
+                        window_seconds=DEFAULT_DCR_RATE_WINDOW_SECONDS,
+                    )
                 ),
                 on_rate_limited=lambda _ip, retry_after: recorder.record_dcr_event(
                     "rate_limited", client_id=f"retry_after={retry_after}s"

@@ -29,12 +29,21 @@ __all__ = [
     "JsonLogFormatter",
     "McpRequestEvent",
     "ObservabilityRecorder",
+    "ObservedRouteOptions",
     "RequestObservabilityMiddleware",
     "build_healthz_response",
     "build_metrics_response",
     "configure_json_logging",
     "current_request_id",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedRouteOptions:
+    """Optional route-matching configuration for ``RequestObservabilityMiddleware``."""
+
+    backend_names: tuple[str, ...] = ()
+    observed_paths: tuple[str, ...] = ("/mcp",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,13 +215,13 @@ class RequestObservabilityMiddleware:
         app: ASGIApp,
         *,
         recorder: ObservabilityRecorder,
-        backend_names: tuple[str, ...] = (),
-        observed_paths: tuple[str, ...] = ("/mcp",),
+        options: ObservedRouteOptions | None = None,
     ) -> None:
+        opts = options if options is not None else ObservedRouteOptions()
         self.app = app
         self.recorder = recorder
-        self.backend_names = backend_names
-        self.observed_paths = observed_paths
+        self.backend_names = opts.backend_names
+        self.observed_paths = opts.observed_paths
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":

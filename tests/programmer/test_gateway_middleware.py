@@ -8,7 +8,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from local_mcp_gateway.core import RateLimitPolicy
+from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.middleware.authz import OwnerOnlyMiddleware
 from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
@@ -41,7 +41,7 @@ async def test_authz_and_rate_limit_without_callbacks() -> None:
         ]
     )
     app.add_middleware(OwnerOnlyMiddleware, allowed_owners=("octocat",))
-    app.add_middleware(RegisterRateLimitMiddleware, policy=RateLimitPolicy(max_requests=1))
+    app.add_middleware(RegisterRateLimitMiddleware, limiter=RateLimiter(RateLimitPolicy(max_requests=1)))
     async with open_client(app) as client:
         unauth = await client.post("/mcp")
         reg = await client.post("/register")

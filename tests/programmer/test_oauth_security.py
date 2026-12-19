@@ -26,7 +26,7 @@ from local_mcp_gateway import cli
 from local_mcp_gateway.auth.github import HardenedGitHubProvider
 from local_mcp_gateway.auth.storage import FernetCodec, InMemoryStore, normalize_fernet_key
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app, create_gateway_server
-from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, compress_image_bytes
+from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy, compress_image_bytes
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
 from tests.conftest import (
     PUBLIC_URL,
@@ -334,13 +334,19 @@ def test_compress_image_bytes_returns_honest_mime_type() -> None:
     buf = io.BytesIO()
     Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="JPEG")
     jpeg_bytes = buf.getvalue()
-    assert compress_image_bytes(jpeg_bytes, threshold_bytes=100_000) == (jpeg_bytes, "image/jpeg")
-    assert compress_image_bytes(b"not-an-image", threshold_bytes=100_000) == (b"not-an-image", None)
+    assert compress_image_bytes(jpeg_bytes, MediaCompressionPolicy(threshold_bytes=100_000)) == (
+        jpeg_bytes,
+        "image/jpeg",
+    )
+    assert compress_image_bytes(b"not-an-image", MediaCompressionPolicy(threshold_bytes=100_000)) == (
+        b"not-an-image",
+        None,
+    )
 
 
 @pytest.mark.asyncio
 async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.LogCaptureFixture) -> None:
-    middleware = MediaCompressionMiddleware(threshold_bytes=10)
+    middleware = MediaCompressionMiddleware(policy=MediaCompressionPolicy(threshold_bytes=10))
     bad_result = CallToolResult(content=[ImageContent(type="image", data="!!!not-base64!!!", mimeType="image/png")])
 
     async def _next(_ctx: Any) -> CallToolResult:

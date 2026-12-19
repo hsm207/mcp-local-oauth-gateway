@@ -11,6 +11,7 @@ import base64
 import io
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -22,34 +23,42 @@ from local_mcp_gateway.defaults import DEFAULT_MEDIA_THRESHOLD_BYTES
 __all__ = [
     "DEFAULT_MEDIA_THRESHOLD_BYTES",
     "MediaCompressionMiddleware",
+    "MediaCompressionPolicy",
     "compress_image_bytes",
 ]
 
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True)
+class MediaCompressionPolicy:
+    """Configuration thresholds for selective JPEG image compression."""
+
+    threshold_bytes: int = DEFAULT_MEDIA_THRESHOLD_BYTES
+    max_dimension: int = 1600
+    jpeg_quality: int = 80
+
+
 def compress_image_bytes(
     raw_bytes: bytes,
-    *,
-    threshold_bytes: int = DEFAULT_MEDIA_THRESHOLD_BYTES,
-    max_dimension: int = 1600,
-    jpeg_quality: int = 80,
+    policy: MediaCompressionPolicy | None = None,
 ) -> tuple[bytes, str | None]:
-    """Compress image bytes to JPEG if payload exceeds threshold_bytes.
+    """Compress image bytes to JPEG if payload exceeds policy.threshold_bytes.
 
     Returns ``(bytes, mime_type)``. When unchanged, returns the original bytes and
     the detected MIME type (or ``None`` if unrecognized) instead of assuming PNG.
     """
-    if len(raw_bytes) <= threshold_bytes:
+    cfg = policy if policy is not None else MediaCompressionPolicy()
+    if len(raw_bytes) <= cfg.threshold_bytes:
         return raw_bytes, _detect_mime_type(raw_bytes)
 
     with Image.open(io.BytesIO(raw_bytes)) as img:
         original_mime = Image.MIME.get(img.format or "")
         rgb = img.convert("RGB")
-        if max(rgb.size) > max_dimension:
-            rgb.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+        if max(rgb.size) > cfg.max_dimension:
+            rgb.thumbnail((cfg.max_dimension, cfg.max_dimension), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
-        rgb.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
+        rgb.save(buf, format="JPEG", quality=cfg.jpeg_quality, optimize=True)
         compressed = buf.getvalue()
         if len(compressed) < len(raw_bytes):
             return compressed, "image/jpeg"
@@ -62,14 +71,10 @@ class MediaCompressionMiddleware(Middleware):
     def __init__(
         self,
         *,
-        threshold_bytes: int = DEFAULT_MEDIA_THRESHOLD_BYTES,
-        max_dimension: int = 1600,
-        jpeg_quality: int = 80,
+        policy: MediaCompressionPolicy | None = None,
         on_compressed: Callable[[int, int], None] | None = None,
     ) -> None:
-        self.threshold_bytes = threshold_bytes
-        self.max_dimension = max_dimension
-        self.jpeg_quality = jpeg_quality
+        self.policy = policy if policy is not None else MediaCompressionPolicy()
         self._on_compressed = on_compressed
 
     async def on_call_tool(
@@ -103,14 +108,9 @@ class MediaCompressionMiddleware(Middleware):
         except Exception as exc:
             logger.warning("Skipping ImageContent compression due to invalid base64 payload: %s", exc)
             return None
-        if len(raw) <= self.threshold_bytes:
+        if len(raw) <= self.policy.threshold_bytes:
             return None
-        compressed, mime_type = compress_image_bytes(
-            raw,
-            threshold_bytes=self.threshold_bytes,
-            max_dimension=self.max_dimension,
-            jpeg_quality=self.jpeg_quality,
-        )
+        compressed, mime_type = compress_image_bytes(raw, self.policy)
         if len(compressed) >= len(raw) or mime_type is None:
             return None
         if self._on_compressed is not None:

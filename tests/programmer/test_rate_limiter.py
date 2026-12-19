@@ -45,7 +45,7 @@ async def test_register_rate_limit_middleware_returns_429_with_retry_after() -> 
     app = Starlette(routes=[Route("/register", endpoint=_register, methods=["POST"])])
     app.add_middleware(
         RegisterRateLimitMiddleware,
-        policy=RateLimitPolicy(max_requests=1, window_seconds=60.0, base_backoff_seconds=3.0),
+        limiter=RateLimiter(RateLimitPolicy(max_requests=1, window_seconds=60.0, base_backoff_seconds=3.0)),
         on_rate_limited=lambda ip, retry: events.append((ip, retry)),
     )
 
