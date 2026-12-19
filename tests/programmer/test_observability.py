@@ -152,25 +152,32 @@ async def test_authorized_tool_call_sets_request_id_and_records_metrics_without_
 
 
 @pytest.mark.asyncio
-async def test_healthz_liveness_and_readiness(tmp_path: Path) -> None:
+async def test_healthz_returns_200_when_backends_healthy(tmp_path: Path) -> None:
+    """Given healthy upstream probe, when GET /healthz is called, then it returns 200 ok."""
     upstream = make_upstream_mcp()
     config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
-    app_ok = create_gateway_app(
+    app = create_gateway_app(
         config,
-        GatewayRuntimeOptions(
-            client_factories={"blender": lambda: Client(upstream)},
-            readiness_timeout_seconds=1.0,
-        ),
+        GatewayRuntimeOptions(client_factories={"blender": lambda: Client(upstream)}, readiness_timeout_seconds=1.0),
     )
-    async with open_client(app_ok) as client:
+
+    async with open_client(app) as client:
         resp = await client.get("/healthz")
-        assert resp.status_code == 200
-        assert resp.json()["backends"]["blender"]["status"] == "ok"
+
+    assert resp.status_code == 200
+    assert resp.json()["backends"]["blender"]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_healthz_returns_503_when_backend_probe_times_out(tmp_path: Path) -> None:
+    """Given a slow upstream probe, when GET /healthz times out, then it returns 503 error."""
+    upstream = make_upstream_mcp()
+    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
 
     async def failing_probe() -> None:
         await asyncio.sleep(5)
 
-    app_bad = create_gateway_app(
+    app = create_gateway_app(
         config,
         GatewayRuntimeOptions(
             client_factories={"blender": lambda: Client(upstream)},
@@ -178,10 +185,12 @@ async def test_healthz_liveness_and_readiness(tmp_path: Path) -> None:
             readiness_timeout_seconds=0.05,
         ),
     )
-    async with open_client(app_bad) as client:
+
+    async with open_client(app) as client:
         resp = await client.get("/healthz")
-        assert resp.status_code == 503
-        assert resp.json()["backends"]["blender"]["status"] == "error"
+
+    assert resp.status_code == 503
+    assert resp.json()["backends"]["blender"]["status"] == "error"
 
 
 @pytest.mark.parametrize(

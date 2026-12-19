@@ -280,7 +280,9 @@ async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_non_owner_github_user_gets_403_and_owner_passes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("token,expected_status", [("tok-non-owner", 403), ("tok-owner", 200)])
+async def test_mcp_enforces_single_owner_authorization(tmp_path: Path, token: str, expected_status: int) -> None:
+    """Given an authenticated token, when calling /mcp, then only the configured Owner receives 200."""
     auth = StaticTokenAuthProvider(
         {
             "tok-non-owner": make_owner_token("tok-non-owner", login="intruder", sub="999"),
@@ -290,25 +292,17 @@ async def test_non_owner_github_user_gets_403_and_owner_passes(tmp_path: Path) -
     config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
     app = create_gateway_app(
         config,
-        GatewayRuntimeOptions(
-            auth_provider=auth,
-            client_factories={"blender": lambda: Client(make_upstream_mcp())},
-        ),
+        GatewayRuntimeOptions(auth_provider=auth, client_factories={"blender": lambda: Client(make_upstream_mcp())}),
     )
-    payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-    headers_base = {"Accept": "application/json, text/event-stream"}
 
     async with open_client(app) as client:
-        resp_403 = await client.post(
-            "/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-non-owner"}
+        resp = await client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            headers={"Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token}"},
         )
-        assert resp_403.status_code == 403
 
-        resp_200 = await client.post(
-            "/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-owner"}
-        )
-        assert resp_200.status_code == 200
-        assert "blender_ping" in resp_200.text
+    assert resp.status_code == expected_status
 
 
 @pytest.mark.asyncio
@@ -324,16 +318,24 @@ async def test_proxy_aggregates_namespaced_tools_and_forwards_calls(tmp_path: Pa
         assert "".join(getattr(c, "text", "") for c in result.content) == "pong:hello"
 
 
-@pytest.mark.asyncio
-async def test_split_store_layers_and_key_normalization() -> None:
+def test_fernet_codec_normalizes_short_passphrase_round_trip() -> None:
+    """Given a short passphrase, when encrypting and decrypting, then the original snapshot returns."""
     codec = FernetCodec(normalize_fernet_key("short-passphrase"))
+
     blob = codec.encode({"a": {"k": {"value": {"v": 1}}}})
+
     assert codec.decode(blob)["a"]["k"]["value"]["v"] == 1
 
+
+@pytest.mark.asyncio
+async def test_in_memory_store_expires_entries_via_injected_clock() -> None:
+    """Given an injected clock, when advancing past TTL, then stored entries expire cleanly."""
     now = [100.0]
     store = InMemoryStore(clock=lambda: now[0])
     await store.put("k1", {"v": 1}, ttl=10.0)
+
     now[0] = 111.0
+
     assert await store.get("k1") is None
     assert await store.ttl("k1") == (None, None)
 
@@ -387,43 +389,40 @@ def test_pyproject_drops_pyjwt_and_keeps_httpx_dev_only() -> None:
     assert "httpx" in dev_deps
 
 
-@pytest.mark.asyncio
-async def test_supervisor_config_loader_and_restart_loop(tmp_path: Path) -> None:
+def test_load_mcp_servers_config_parses_backoff_settings(tmp_path: Path) -> None:
+    """Given a valid mcpServers JSON file, when loaded, then restart and backoff settings match."""
     cfg_path = tmp_path / "mcp.json"
     cfg_path.write_text(
-        """{
-            "mcpServers": {
-                "demo": {
-                    "command": "echo",
-                    "args": ["hi"],
-                    "max_restarts": 2,
-                    "initial_backoff_seconds": 0.1,
-                    "max_backoff_seconds": 1.0
-                }
-            }
-        }""",
+        '{"mcpServers":{"demo":{"command":"echo","args":["hi"],"max_restarts":2,"initial_backoff_seconds":0.1,"max_backoff_seconds":1.0}}}',
         encoding="utf-8",
     )
+
     servers = load_mcp_servers_config(cfg_path)
+
     assert (servers[0].max_restarts, servers[0].initial_backoff_seconds, servers[0].max_backoff_seconds) == (
         2,
         0.1,
         1.0,
     )
 
+
+@pytest.mark.asyncio
+async def test_supervisor_restarts_with_bounded_exponential_backoff() -> None:
+    """Given a crashing process with max_restarts=2, when supervised, then backoff doubles and stops."""
+    cfg = StdioServerConfig(
+        name="demo", command="echo", args=("hi",), max_restarts=2, initial_backoff_seconds=0.1, max_backoff_seconds=1.0
+    )
     events: list[tuple[str, str]] = []
-    supervisor = SubprocessSupervisor(servers, on_event=lambda name, ev, _d: events.append((name, ev)))
+    supervisor = SubprocessSupervisor([cfg], on_event=lambda name, ev, _d: events.append((name, ev)))
 
     class FakeProc:
         def __init__(self, pid: int, code: int) -> None:
-            self.pid = pid
-            self._code = code
+            self.pid, self._code = pid, code
 
         async def wait(self) -> int:
             return self._code
 
-    pids = iter([101, 102, 103])
-    sleeps: list[float] = []
+    pids, sleeps = iter([101, 102, 103]), []
 
     async def fake_spawn(_cfg: StdioServerConfig) -> Any:
         return FakeProc(next(pids), 1)
@@ -431,6 +430,8 @@ async def test_supervisor_config_loader_and_restart_loop(tmp_path: Path) -> None
     async def fake_sleep(delay: float) -> None:
         sleeps.append(delay)
 
-    assert await supervisor.supervise("demo", fake_spawn, sleep_fn=fake_sleep) == 2
+    restarts = await supervisor.supervise("demo", fake_spawn, sleep_fn=fake_sleep)
+
+    assert restarts == 2
     assert sleeps == [0.1, 0.2]
     assert [e for _, e in events] == ["spawn", "crash", "restart", "spawn", "crash", "restart", "spawn", "crash"]

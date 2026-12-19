@@ -15,7 +15,8 @@ from local_mcp_gateway.gateway import GatewayConfig
 from tests.conftest import PUBLIC_URL
 
 
-def test_build_auth_provider_requires_github_env_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_auth_provider_exits_when_github_env_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given missing GitHub env vars, when building the auth provider, then SystemExit is raised."""
     monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
     monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
     args = cli.build_parser().parse_args(
@@ -26,9 +27,21 @@ def test_build_auth_provider_requires_github_env_vars(tmp_path: Path, monkeypatc
     with pytest.raises(SystemExit, match="GITHUB_CLIENT_ID"):
         cli.build_auth_provider(args, cfg)
 
+
+def test_build_auth_provider_returns_github_provider_when_env_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Given GitHub env vars are set, when building the auth provider, then HardenedGitHubProvider is returned."""
     monkeypatch.setenv("GITHUB_CLIENT_ID", "cid")
     monkeypatch.setenv("GITHUB_CLIENT_SECRET", "csec")
-    assert isinstance(cli.build_auth_provider(args, cfg), HardenedGitHubProvider)
+    args = cli.build_parser().parse_args(
+        ["--public-url", PUBLIC_URL, "--config", str(tmp_path / "mcp.json"), "--owner", "octocat"]
+    )
+    cfg = GatewayConfig(public_url=PUBLIC_URL, state_path=tmp_path / "state.json")
+
+    provider = cli.build_auth_provider(args, cfg)
+
+    assert isinstance(provider, HardenedGitHubProvider)
 
 
 def test_cli_validation_errors(tmp_path: Path) -> None:

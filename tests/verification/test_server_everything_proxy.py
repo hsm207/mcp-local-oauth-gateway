@@ -151,41 +151,38 @@ async def test_server_everything_list_and_execute_via_streamable_http() -> None:
 
 
 @pytest.mark.asyncio
-async def test_media_compression_end_to_end_via_stdio_proxy() -> None:
+async def test_large_image_compressed_end_to_end_via_stdio_proxy() -> None:
+    """Given an image exceeding 250 KB, when called via stdio proxy, then JPEG is returned and bytes saved recorded."""
     recorder = ObservabilityRecorder()
     async with _open_gateway([_image_fixture_config()], recorder=recorder) as client:
-        large_res = await _rpc_call(
-            client,
-            "tools/call",
-            {"name": "img_large_image", "arguments": {}},
-            req_id=1,
-        )
-        large_block = next(c for c in large_res["content"] if c.get("type") == "image")
-        large_bytes = base64.b64decode(large_block["data"])
-        assert len(large_bytes) < THRESHOLD_BYTES
-        assert large_block["mimeType"] == "image/jpeg"
-        with Image.open(io.BytesIO(large_bytes)) as img:
-            assert img.format == "JPEG"
+        large_res = await _rpc_call(client, "tools/call", {"name": "img_large_image", "arguments": {}}, req_id=1)
 
-        small_res = await _rpc_call(
-            client,
-            "tools/call",
-            {"name": "img_small_image", "arguments": {}},
-            req_id=2,
-        )
-        small_block = next(c for c in small_res["content"] if c.get("type") == "image")
-        small_bytes = base64.b64decode(small_block["data"])
-        assert len(small_bytes) < THRESHOLD_BYTES
-        assert small_block["mimeType"] == "image/png"
-        with Image.open(io.BytesIO(small_bytes)) as img:
-            assert img.format == "PNG"
+    large_block = next(c for c in large_res["content"] if c.get("type") == "image")
+    large_bytes = base64.b64decode(large_block["data"])
+    assert len(large_bytes) < THRESHOLD_BYTES
+    assert large_block["mimeType"] == "image/jpeg"
+    with Image.open(io.BytesIO(large_bytes)) as img:
+        assert img.format == "JPEG"
+    saved_line = next(
+        line
+        for line in recorder.metrics.render_prometheus().splitlines()
+        if line.startswith("gateway_compression_bytes_saved_total ")
+    )
+    assert int(saved_line.split()[-1]) > 0
 
-        metrics_text = recorder.metrics.render_prometheus()
-        assert "gateway_compression_bytes_saved_total " in metrics_text
-        saved_line = next(
-            line for line in metrics_text.splitlines() if line.startswith("gateway_compression_bytes_saved_total ")
-        )
-        assert int(saved_line.split()[-1]) > 0
+
+@pytest.mark.asyncio
+async def test_small_image_preserved_end_to_end_via_stdio_proxy() -> None:
+    """Given an image below 250 KB, when called via stdio proxy, then original PNG is preserved untouched."""
+    async with _open_gateway([_image_fixture_config()]) as client:
+        small_res = await _rpc_call(client, "tools/call", {"name": "img_small_image", "arguments": {}}, req_id=1)
+
+    small_block = next(c for c in small_res["content"] if c.get("type") == "image")
+    small_bytes = base64.b64decode(small_block["data"])
+    assert len(small_bytes) < THRESHOLD_BYTES
+    assert small_block["mimeType"] == "image/png"
+    with Image.open(io.BytesIO(small_bytes)) as img:
+        assert img.format == "PNG"
 
 
 @asynccontextmanager

@@ -39,12 +39,20 @@ def test_core_modules_have_no_framework_dependencies(filename: str) -> None:
     )
 
 
-def test_owner_policy_allows_matching_identity_case_insensitive() -> None:
+@pytest.mark.parametrize(
+    "claims,expected",
+    [
+        ({"login": "octocat"}, True),
+        ({"sub": "42"}, True),
+        ({"login": "intruder", "sub": "999"}, False),
+        ({}, False),
+    ],
+)
+def test_owner_policy_enforces_case_insensitive_allowlist(claims: dict[str, str], expected: bool) -> None:
+    """Given an allowlist of OctoCat and 42, when evaluating claims, then allowlist matches case-insensitively."""
     policy = OwnerPolicy(allowed_owners=("OctoCat", "42"))
-    assert policy.is_allowed({"login": "octocat"}) is True
-    assert policy.is_allowed({"sub": "42"}) is True
-    assert policy.is_allowed({"login": "intruder", "sub": "999"}) is False
-    assert policy.is_allowed({}) is False
+
+    assert policy.is_allowed(claims) is expected
 
 
 def test_owner_policy_empty_allowlist_denies_by_default() -> None:
@@ -53,7 +61,23 @@ def test_owner_policy_empty_allowlist_denies_by_default() -> None:
     assert policy.is_allowed({"sub": "1"}) is False
 
 
-def test_dcr_policy_exact_scheme_host_and_port_range() -> None:
+@pytest.mark.parametrize(
+    "uri,allowed",
+    [
+        ("http://localhost:8080/callback", True),
+        ("http://127.0.0.1:3000/cb", True),
+        ("https://gemini.google.com/oauth/cb", True),
+        ("http://localhost:8080@evil.com/callback", False),
+        ("http://localhost:8080.evil.com/callback", False),
+        ("https://localhost:8080/callback", False),
+        ("https://evil.gemini.google.com/oauth/cb", False),
+        ("https://evil.attacker.example/cb", False),
+        ("http://localhost/callback", False),
+        ("", False),
+    ],
+)
+def test_dcr_policy_exact_scheme_host_and_port_range(uri: str, allowed: bool) -> None:
+    """Given exact scheme/host/port rules, when checking a redirect URI, then bypass vectors are rejected."""
     policy = DcrPolicy(
         allowed_rules=(
             RedirectUriRule(scheme="http", host="localhost", min_port=1, max_port=65535),
@@ -62,17 +86,8 @@ def test_dcr_policy_exact_scheme_host_and_port_range() -> None:
         ),
         max_clients=2,
     )
-    assert policy.is_redirect_uri_allowed("http://localhost:8080/callback") is True
-    assert policy.is_redirect_uri_allowed("http://127.0.0.1:3000/cb") is True
-    assert policy.is_redirect_uri_allowed("https://gemini.google.com/oauth/cb") is True
-    # Host-boundary bypass regressions (Finding 1)
-    assert policy.is_redirect_uri_allowed("http://localhost:8080@evil.com/callback") is False
-    assert policy.is_redirect_uri_allowed("http://localhost:8080.evil.com/callback") is False
-    assert policy.is_redirect_uri_allowed("https://localhost:8080/callback") is False
-    assert policy.is_redirect_uri_allowed("https://evil.gemini.google.com/oauth/cb") is False
-    assert policy.is_redirect_uri_allowed("https://evil.attacker.example/cb") is False
-    assert policy.is_redirect_uri_allowed("http://localhost/callback") is False
-    assert policy.is_redirect_uri_allowed("") is False
+
+    assert policy.is_redirect_uri_allowed(uri) is allowed
 
 
 def test_dcr_policy_lru_eviction_order() -> None:
