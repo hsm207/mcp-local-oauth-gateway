@@ -12,12 +12,7 @@ from mcp.server.auth.provider import RegistrationError
 from mcp.shared.auth import OAuthClientInformationFull
 
 from local_mcp_gateway.auth.storage import FernetCodec, PersistentEncryptedStore, derive_or_load_fernet_key
-from tests.conftest import make_provider
-
-
-def _assert_private_mode(path: Path) -> None:
-    if sys.platform != "win32":
-        assert (path.stat().st_mode & 0o777) == 0o600
+from tests.conftest import ProviderOptions, make_provider
 
 
 def test_fernet_key_loaded_from_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,11 +51,8 @@ def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -
 async def test_write_snapshot_cleans_temp_file_on_write_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Given os.replace fails, when putting an entry, then the temp file is cleaned up."""
     store = PersistentEncryptedStore(state_path=tmp_path / "state.json", encryption_key=Fernet.generate_key())
+    monkeypatch.setattr(os, "replace", _raise_disk_full)
 
-    def boom(_src: str, _dst: Path) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError, match="disk full"):
         await store.put("k", {"v": 1})
 
@@ -79,7 +71,7 @@ async def test_storage_empty_flush_and_delete_missing(tmp_path: Path) -> None:
 
 def test_github_provider_accepts_explicit_jwt_signing_key(tmp_path: Path) -> None:
     """Given an explicit JWT key, when HardenedGitHubProvider initializes, then meta is untouched."""
-    provider = make_provider(tmp_path, jwt_signing_key="explicit-signing-key")
+    provider = make_provider(tmp_path, ProviderOptions(jwt_signing_key="explicit-signing-key"))
 
     assert provider.state_store.get_sync_meta("jwt_signing_key") is None
 
@@ -91,3 +83,12 @@ async def test_register_client_rejects_empty_redirect_uris(tmp_path: Path) -> No
         await make_provider(tmp_path).register_client(
             OAuthClientInformationFull(client_id="empty-uris", redirect_uris=[])
         )
+
+
+def _assert_private_mode(path: Path) -> None:
+    if sys.platform != "win32":
+        assert (path.stat().st_mode & 0o777) == 0o600
+
+
+def _raise_disk_full(_src: str, _dst: Path) -> None:
+    raise OSError("disk full")

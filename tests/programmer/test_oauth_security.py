@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastmcp import Client
 from fastmcp.server.middleware import MiddlewareContext
@@ -25,6 +26,7 @@ from tests.conftest import (
     HTTP_UNAUTHORIZED,
     HTTP_UNPROCESSABLE,
     PUBLIC_URL,
+    ProviderOptions,
     StaticTokenAuthProvider,
     install_fake_github_http,
     make_owner_token,
@@ -33,6 +35,10 @@ from tests.conftest import (
     open_client,
     perform_oauth_pkce,
 )
+
+GEMINI_REDIRECT_URI = "https://gemini.google.com/oauth/callback"
+SMALL_MAX_CLIENTS = 3
+TTL_SECONDS = 10.0
 
 
 @pytest.fixture
@@ -45,19 +51,6 @@ def gateway_app(tmp_path: Path, provider: HardenedGitHubProvider) -> Any:
             auth_provider=provider, client_factories={"blender": lambda: Client(make_upstream_mcp())}
         ),
     )
-
-
-async def _register_clients(provider: HardenedGitHubProvider, count: int) -> None:
-    for idx in range(count):
-        await provider.register_client(
-            OAuthClientInformationFull(
-                client_id=f"client-{idx}",
-                client_secret=f"secret-{idx}",
-                redirect_uris=["http://localhost:8080/callback"],
-                grant_types=["authorization_code", "refresh_token"],
-                response_types=["code"],
-            )
-        )
 
 
 @pytest.mark.asyncio
@@ -86,15 +79,7 @@ async def test_well_known_oauth_discovery(gateway_app: Any) -> None:
 async def test_dcr_disallowed_redirect_uri_rejected(gateway_app: Any, bad_uri: str) -> None:
     """Given a disallowed or spoofed redirect URI, when POST /register runs, then registration is rejected."""
     async with open_client(gateway_app) as client:
-        resp = await client.post(
-            "/register",
-            json={
-                "client_name": "Evil Client",
-                "redirect_uris": [bad_uri],
-                "grant_types": ["authorization_code", "refresh_token"],
-                "response_types": ["code"],
-            },
-        )
+        resp = await _post_registration(client, bad_uri)
 
     assert resp.status_code in (HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE)
 
@@ -103,11 +88,12 @@ async def test_dcr_disallowed_redirect_uri_rejected(gateway_app: Any, bad_uri: s
 async def test_dcr_max_clients_lru_eviction_and_callback(tmp_path: Path) -> None:
     """Given max_clients=3, when registering 4 clients, then oldest client is evicted and evict event emitted."""
     events: list[tuple[str, str]] = []
-    small_provider = make_provider(
-        tmp_path, max_clients=3, on_dcr_event=lambda ev, *, client_id: events.append((ev, client_id))
+    opts = ProviderOptions(
+        max_clients=SMALL_MAX_CLIENTS, on_dcr_event=lambda ev, *, client_id: events.append((ev, client_id))
     )
+    small_provider = make_provider(tmp_path, opts)
 
-    await _register_clients(small_provider, 4)
+    await _register_clients(small_provider, SMALL_MAX_CLIENTS + 1)
 
     assert await small_provider.get_client("client-0") is None
     assert await small_provider.get_client("client-1") is not None
@@ -119,18 +105,13 @@ async def test_refresh_token_rotates_and_rejects_reuse(gateway_app: Any, monkeyp
     """Given a valid refresh token, when rotated, then a new token is issued and the old one is rejected."""
     install_fake_github_http(monkeypatch=monkeypatch)
     async with open_client(gateway_app) as client:
-        client_id, tokens = await perform_oauth_pkce(client, "https://gemini.google.com/oauth/callback")
+        client_id, tokens = await perform_oauth_pkce(client, GEMINI_REDIRECT_URI)
         rt1 = tokens["refresh_token"]
-        rotated = await client.post(
-            "/token", data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id}
-        )
-        rt2 = rotated.json()["refresh_token"]
-        reused = await client.post(
-            "/token", data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id}
-        )
+        rotated = await _refresh_token(client, client_id, rt1)
+        reused = await _refresh_token(client, client_id, rt1)
 
     assert rotated.status_code == HTTP_OK
-    assert rt2 and rt2 != rt1
+    assert rotated.json()["refresh_token"] != rt1
     assert reused.status_code in (HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED)
 
 
@@ -139,24 +120,12 @@ async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatc
     """Given a rotated refresh token, when restarting the gateway with state.json, then the token stays valid."""
     install_fake_github_http(monkeypatch=monkeypatch)
     state_path = tmp_path / "state.json"
-    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=state_path)
-
-    def new_app() -> Any:
-        return create_gateway_app(
-            cfg, GatewayRuntimeOptions(auth_provider=make_provider(tmp_path), client_factories={})
-        )
-
-    async with open_client(new_app()) as c1:
-        client_id, tokens = await perform_oauth_pkce(c1, "https://gemini.google.com/oauth/callback")
-        rt1 = tokens["refresh_token"]
-    async with open_client(new_app()) as c2:
-        rt2 = (
-            await c2.post("/token", data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id})
-        ).json()["refresh_token"]
-    async with open_client(new_app()) as c3:
-        res = await c3.post(
-            "/token", data={"grant_type": "refresh_token", "refresh_token": rt2, "client_id": client_id}
-        )
+    async with open_client(_fresh_gateway_app(tmp_path)) as c1:
+        client_id, tokens = await perform_oauth_pkce(c1, GEMINI_REDIRECT_URI)
+    async with open_client(_fresh_gateway_app(tmp_path)) as c2:
+        rt2 = (await _refresh_token(c2, client_id, tokens["refresh_token"])).json()["refresh_token"]
+    async with open_client(_fresh_gateway_app(tmp_path)) as c3:
+        res = await _refresh_token(c3, client_id, rt2)
 
     assert b"ghr_test_refresh_1" not in state_path.read_bytes()
     assert res.status_code == HTTP_OK
@@ -166,16 +135,7 @@ async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatc
 @pytest.mark.parametrize("token,expected_status", [("tok-non-owner", HTTP_FORBIDDEN), ("tok-owner", HTTP_OK)])
 async def test_mcp_enforces_single_owner_authorization(tmp_path: Path, token: str, expected_status: int) -> None:
     """Given an authenticated token, when calling /mcp, then only the configured Owner receives 200."""
-    auth = StaticTokenAuthProvider(
-        {
-            "tok-non-owner": make_owner_token("tok-non-owner", login="intruder", sub="999"),
-            "tok-owner": make_owner_token("tok-owner", login="octocat", sub="42"),
-        }
-    )
-    app = create_gateway_app(
-        GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json"),
-        GatewayRuntimeOptions(auth_provider=auth, client_factories={"blender": lambda: Client(make_upstream_mcp())}),
-    )
+    app = _owner_auth_app(tmp_path)
     async with open_client(app) as client:
         resp = await client.post(
             "/mcp",
@@ -198,8 +158,8 @@ async def test_in_memory_store_expires_entries_via_injected_clock() -> None:
     """Given an injected clock, when advancing past TTL, then stored entries expire cleanly."""
     now = [100.0]
     store = InMemoryStore(clock=lambda: now[0])
-    await store.put("k1", {"v": 1}, ttl=10.0)
-    now[0] = 111.0
+    await store.put("k1", {"v": 1}, ttl=TTL_SECONDS)
+    now[0] += TTL_SECONDS + 1.0
 
     assert await store.get("k1") is None
     assert await store.ttl("k1") == (None, None)
@@ -207,9 +167,7 @@ async def test_in_memory_store_expires_entries_via_injected_clock() -> None:
 
 def test_compress_image_bytes_returns_honest_mime_type() -> None:
     """Given small JPEG or non-image bytes, when checking compression, then honest MIME type is returned."""
-    buf = io.BytesIO()
-    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="JPEG")
-    jpeg = buf.getvalue()
+    jpeg = _small_jpeg_bytes()
     policy = MediaCompressionPolicy(threshold_bytes=100_000)
 
     assert compress_image_bytes(jpeg, policy) == (jpeg, "image/jpeg")
@@ -230,3 +188,59 @@ async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.Lo
 
     assert out is bad_result
     assert any("invalid base64" in r.getMessage().lower() for r in caplog.records)
+
+
+async def _post_registration(client: httpx.AsyncClient, redirect_uri: str) -> httpx.Response:
+    return await client.post(
+        "/register",
+        json={
+            "client_name": "Evil Client",
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+        },
+    )
+
+
+async def _register_clients(provider: HardenedGitHubProvider, count: int) -> None:
+    for idx in range(count):
+        await provider.register_client(
+            OAuthClientInformationFull(
+                client_id=f"client-{idx}",
+                client_secret=f"secret-{idx}",
+                redirect_uris=["http://localhost:8080/callback"],
+                grant_types=["authorization_code", "refresh_token"],
+                response_types=["code"],
+            )
+        )
+
+
+async def _refresh_token(client: httpx.AsyncClient, client_id: str, refresh_token: str) -> httpx.Response:
+    return await client.post(
+        "/token", data={"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id}
+    )
+
+
+def _fresh_gateway_app(tmp_path: Path) -> Any:
+    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    return create_gateway_app(cfg, GatewayRuntimeOptions(auth_provider=make_provider(tmp_path), client_factories={}))
+
+
+def _owner_auth_app(tmp_path: Path) -> Any:
+    auth = StaticTokenAuthProvider(
+        {
+            "tok-non-owner": make_owner_token("tok-non-owner", login="intruder", sub="999"),
+            "tok-owner": make_owner_token("tok-owner", login="octocat", sub="42"),
+        }
+    )
+    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    return create_gateway_app(
+        cfg,
+        GatewayRuntimeOptions(auth_provider=auth, client_factories={"blender": lambda: Client(make_upstream_mcp())}),
+    )
+
+
+def _small_jpeg_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="JPEG")
+    return buf.getvalue()

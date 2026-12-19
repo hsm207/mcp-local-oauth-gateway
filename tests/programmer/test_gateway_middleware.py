@@ -17,10 +17,6 @@ from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, PUBLIC_URL, open_client
 
 
-async def _ok(_request: Request) -> JSONResponse:
-    return JSONResponse({"ok": True})
-
-
 @pytest.mark.asyncio
 async def test_gateway_without_auth_or_compression_serves_healthz() -> None:
     """Given compression disabled and no auth, when GET /healthz runs, then it returns 200 ok."""
@@ -32,14 +28,6 @@ async def test_gateway_without_auth_or_compression_serves_healthz() -> None:
 
     assert resp.status_code == HTTP_OK
     assert resp.json() == {"status": "ok", "backends": {}}
-
-
-def _status_sender(statuses: list[int]) -> object:
-    async def _send(msg: dict[str, object]) -> None:
-        if msg["type"] == "http.response.start":
-            statuses.append(int(msg["status"]))  # type: ignore[arg-type]
-
-    return _send
 
 
 @pytest.mark.asyncio
@@ -80,3 +68,15 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
         resp = await client.post("/register")
 
     assert resp.status_code == HTTP_TOO_MANY_REQUESTS
+
+
+async def _ok(_request: Request) -> JSONResponse:
+    return JSONResponse({"ok": True})
+
+
+def _status_sender(statuses: list[int]) -> object:
+    async def _send(msg: dict[str, object]) -> None:
+        if msg["type"] == "http.response.start":
+            statuses.append(int(msg["status"]))  # type: ignore[arg-type]
+
+    return _send

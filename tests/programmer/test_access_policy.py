@@ -15,18 +15,6 @@ from local_mcp_gateway.core import DcrPolicy, OwnerPolicy, RedirectUriRule
 FORBIDDEN_FRAMEWORK_IMPORTS = {"fastmcp", "starlette", "mcp", "httpx", "uvicorn", "PIL", "cryptography"}
 
 
-def _top_level_imports(py_file: Path) -> set[str]:
-    tree = ast.parse(py_file.read_text(encoding="utf-8"))
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                found.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            found.add(node.module.split(".")[0])
-    return found
-
-
 @pytest.mark.parametrize("filename", ["core.py", "supervisor.py"])
 def test_core_modules_have_no_framework_dependencies(filename: str) -> None:
     """Given core domain modules, when inspecting imports, then zero framework packages are imported."""
@@ -126,4 +114,18 @@ def test_redirect_uri_rule_rejects_empty_fields_and_partial_ports(kwargs: dict[s
 def test_dcr_touch_client_unknown_id_returns_copy() -> None:
     """Given an unknown client ID, when touch_client runs, then order is unchanged."""
     policy = DcrPolicy(allowed_rules=(RedirectUriRule("http", "localhost", 1, 65535),))
+
     assert policy.touch_client(["a", "b"], "missing") == ["a", "b"]
+
+
+def _top_level_imports(py_file: Path) -> set[str]:
+    tree = ast.parse(py_file.read_text(encoding="utf-8"))
+    return {name for node in ast.walk(tree) for name in _imports_from_node(node)}
+
+
+def _imports_from_node(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [alias.name.split(".")[0] for alias in node.names]
+    if isinstance(node, ast.ImportFrom) and node.module:
+        return [node.module.split(".")[0]]
+    return []
