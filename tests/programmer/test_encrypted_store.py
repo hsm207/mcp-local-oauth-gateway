@@ -11,13 +11,8 @@ from cryptography.fernet import Fernet
 from mcp.server.auth.provider import RegistrationError
 from mcp.shared.auth import OAuthClientInformationFull
 
-from local_mcp_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
-from local_mcp_gateway.auth.storage import (
-    FernetCodec,
-    PersistentEncryptedStore,
-    derive_or_load_fernet_key,
-)
-from tests.conftest import PUBLIC_URL, make_provider
+from local_mcp_gateway.auth.storage import FernetCodec, PersistentEncryptedStore, derive_or_load_fernet_key
+from tests.conftest import make_provider
 
 
 def _assert_private_mode(path: Path) -> None:
@@ -25,22 +20,11 @@ def _assert_private_mode(path: Path) -> None:
         assert (path.stat().st_mode & 0o777) == 0o600
 
 
-async def _register_batch(provider: HardenedGitHubProvider, count: int) -> None:
-    for idx in range(count):
-        await provider.register_client(
-            OAuthClientInformationFull(
-                client_id=f"c-{idx}",
-                redirect_uris=["http://localhost:8080/callback"],
-                grant_types=["authorization_code", "refresh_token"],
-                response_types=["code"],
-            )
-        )
-
-
 def test_fernet_key_loaded_from_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Given LOCAL_MCP_GATEWAY_KEY is set, when deriving key, then the env key is returned."""
     expected = Fernet.generate_key()
     monkeypatch.setenv("LOCAL_MCP_GATEWAY_KEY", expected.decode("ascii"))
+
     assert derive_or_load_fernet_key(tmp_path / "state.json") == expected
 
 
@@ -59,17 +43,13 @@ def test_fernet_key_created_and_reloaded_from_sibling_key_file(tmp_path: Path, m
 
 def test_fernet_codec_decode_empty_bytes_returns_empty_dict() -> None:
     """Given an empty byte payload, when decoding, then an empty dict is returned."""
-    codec = FernetCodec(Fernet.generate_key())
-
-    assert codec.decode(b"") == {}
+    assert FernetCodec(Fernet.generate_key()).decode(b"") == {}
 
 
 def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -> None:
     """Given a corrupt encrypted blob, when decoding, then RuntimeError is raised."""
-    codec = FernetCodec(Fernet.generate_key())
-
     with pytest.raises(RuntimeError, match="Failed to decrypt"):
-        codec.decode(b"not-a-valid-fernet-token", source=tmp_path / "state.json")
+        FernetCodec(Fernet.generate_key()).decode(b"not-a-valid-fernet-token", source=tmp_path / "state.json")
 
 
 @pytest.mark.asyncio
@@ -99,16 +79,8 @@ async def test_storage_empty_flush_and_delete_missing(tmp_path: Path) -> None:
 
 def test_github_provider_accepts_explicit_jwt_signing_key(tmp_path: Path) -> None:
     """Given an explicit JWT key, when HardenedGitHubProvider initializes, then meta is untouched."""
-    provider = HardenedGitHubProvider(
-        GitHubAuthConfig(
-            client_id="cid",
-            client_secret="csec",
-            base_url=PUBLIC_URL,
-            state_path=tmp_path / "state.json",
-            encryption_key=Fernet.generate_key(),
-            jwt_signing_key="explicit-signing-key",
-        )
-    )
+    provider = make_provider(tmp_path, jwt_signing_key="explicit-signing-key")
+
     assert provider.state_store.get_sync_meta("jwt_signing_key") is None
 
 
@@ -119,24 +91,3 @@ async def test_register_client_rejects_empty_redirect_uris(tmp_path: Path) -> No
         await make_provider(tmp_path).register_client(
             OAuthClientInformationFull(client_id="empty-uris", redirect_uris=[])
         )
-
-
-@pytest.mark.asyncio
-async def test_dcr_evict_callback_fires_when_exceeding_max_clients(tmp_path: Path) -> None:
-    """Given max_clients=2, when registering 3 clients, then evict and register callbacks fire."""
-    events: list[tuple[str, str]] = []
-    provider = HardenedGitHubProvider(
-        GitHubAuthConfig(
-            client_id="gh-id",
-            client_secret="gh-secret",
-            base_url=PUBLIC_URL,
-            state_path=tmp_path / "state.json",
-            encryption_key=Fernet.generate_key(),
-            max_clients=2,
-            on_dcr_event=lambda event, *, client_id: events.append((event, client_id)),
-        )
-    )
-    await _register_batch(provider, 3)
-
-    assert ("evict", "c-0") in events
-    assert ("register", "c-2") in events

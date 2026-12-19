@@ -17,20 +17,12 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import pytest
 from cryptography.fernet import Fernet
 
-from tests.conftest import (
-    HTTP_CREATED,
-    HTTP_FOUND,
-    HTTP_OK,
-    HTTP_SEE_OTHER,
-    HTTP_TEMPORARY_REDIRECT,
-    parse_mcp_response as _parse_mcp_body,
-    pkce_pair as _pkce_pair,
-)
+from tests.conftest import HTTP_OK, parse_mcp_response as _parse_mcp_body, perform_oauth_pkce
 
 LAUNCHER = Path(__file__).resolve().parent / "fixtures" / "fake_github_launcher.py"
 
@@ -100,53 +92,8 @@ def _running_gateway(port: int, cfg_path: Path, state_path: Path) -> Iterator[su
             proc.wait(timeout=5.0)
 
 
-def _perform_oauth_pkce(client: httpx.Client, redirect_uri: str) -> str:
-    reg = client.post(
-        "/register",
-        json={
-            "client_name": "E2E App Client",
-            "redirect_uris": [redirect_uri],
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "scope": "read:user",
-        },
-    )
-    assert reg.status_code in (HTTP_OK, HTTP_CREATED), reg.text
-    client_id = reg.json()["client_id"]
-    verifier, challenge = _pkce_pair()
-    auth_resp = client.get(
-        "/authorize",
-        params={
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "scope": "read:user",
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-            "state": "e2e-state",
-        },
-        follow_redirects=False,
-    )
-    assert auth_resp.status_code in (HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT)
-    gh_state = parse_qs(urlsplit(auth_resp.headers["location"]).query)["state"][0]
-    cb_resp = client.get("/auth/callback", params={"code": "e2e-gh-code", "state": gh_state}, follow_redirects=False)
-    assert cb_resp.status_code in (HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT)
-    gateway_code = parse_qs(urlsplit(cb_resp.headers["location"]).query)["code"][0]
-    tok_resp = client.post(
-        "/token",
-        data={
-            "grant_type": "authorization_code",
-            "code": gateway_code,
-            "redirect_uri": redirect_uri,
-            "client_id": client_id,
-            "code_verifier": verifier,
-        },
-    )
-    assert tok_resp.status_code == HTTP_OK, tok_resp.text
-    return str(tok_resp.json()["access_token"])
-
-
-def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
+@pytest.mark.asyncio
+async def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
     """Given a running gateway CLI and server-everything, when completing OAuth+PKCE, then echo succeeds."""
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -166,15 +113,18 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
     )
 
     with _running_gateway(port, cfg_path, tmp_path / "state.json"):
-        with httpx.Client(base_url=base_url, timeout=30.0) as client:
-            token = _perform_oauth_pkce(client, f"http://localhost:{port}/callback")
-            headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
-            list_resp = client.post(
+        async with httpx.AsyncClient(base_url=base_url, timeout=30.0) as client:
+            _, tokens = await perform_oauth_pkce(client, f"http://localhost:{port}/callback")
+            headers = {
+                "Authorization": f"Bearer {tokens['access_token']}",
+                "Accept": "application/json, text/event-stream",
+            }
+            list_resp = await client.post(
                 "/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}, headers=headers
             )
             tools = _parse_mcp_body(list_resp)["result"]["tools"]
             echo_tool = next(t for t in tools if "echo" in t["name"].lower())
-            call_resp = client.post(
+            call_resp = await client.post(
                 "/mcp",
                 json={
                     "jsonrpc": "2.0",
