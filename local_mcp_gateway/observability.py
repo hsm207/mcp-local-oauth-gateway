@@ -327,7 +327,7 @@ def build_metrics_response(metrics: GatewayMetrics) -> PlainTextResponse:
 async def build_healthz_response(
     probes: dict[str, Callable[[], Awaitable[Any]]],
     *,
-    timeout_seconds: float = 2.0,
+    timeout_seconds: float = 5.0,
 ) -> JSONResponse:
     """Run backend readiness probes concurrently with a short timeout."""
     results: dict[str, dict[str, Any]] = {}

@@ -240,9 +240,9 @@ class PersistentEncryptedStore(BaseStore):
             encrypted = self._codec.encode(snapshot)
             fd, tmp_path = tempfile.mkstemp(dir=str(self.state_path.parent), prefix=".state.", suffix=".tmp")
             try:
-                os.chmod(tmp_path, 0o600)
-                os.write(fd, encrypted)
-                os.close(fd)
+                with os.fdopen(fd, "wb") as handle:
+                    os.chmod(tmp_path, 0o600)
+                    handle.write(encrypted)
                 os.replace(tmp_path, self.state_path)
             except Exception:
                 if os.path.exists(tmp_path):

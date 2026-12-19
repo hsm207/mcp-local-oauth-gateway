@@ -116,7 +116,7 @@ def create_gateway_app(
     stateless_http: bool = True,
     observability: ObservabilityRecorder | None = None,
     readiness_probes: dict[str, Callable[[], Awaitable[Any]]] | None = None,
-    readiness_timeout_seconds: float = 2.0,
+    readiness_timeout_seconds: float = 5.0,
 ) -> Starlette:
     """Build the Starlette ASGI application serving /mcp, OAuth 2.1, /metrics, and /healthz."""
     recorder = observability if observability is not None else ObservabilityRecorder()

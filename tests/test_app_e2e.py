@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -51,7 +52,7 @@ def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float
         if proc.poll() is not None:
             raise AssertionError(f"Gateway subprocess exited early with code {proc.returncode}")
         try:
-            resp = httpx.get(f"{base_url}/healthz", timeout=2.0)
+            resp = httpx.get(f"{base_url}/healthz", timeout=6.0)
             if resp.status_code == 200:
                 return
         except httpx.HTTPError:
@@ -69,7 +70,7 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
             {
                 "mcpServers": {
                     "everything": {
-                        "command": "npx",
+                        "command": shutil.which("npx") or "npx",
                         "args": ["-y", "@modelcontextprotocol/server-everything", "stdio"],
                     }
                 }

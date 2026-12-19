@@ -67,15 +67,18 @@ def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
         return True
-    except (ProcessLookupError, OSError):
-        return False
     except PermissionError:
         return True
+    except (ProcessLookupError, OSError):
+        return False
 
 
 def _signal_group(pid: int, sig: int) -> None:
     try:
-        os.killpg(os.getpgid(pid), sig)
+        if hasattr(os, "killpg") and hasattr(os, "getpgid"):
+            os.killpg(os.getpgid(pid), sig)
+        else:
+            os.kill(pid, sig)
     except (ProcessLookupError, PermissionError, OSError):
         pass
 
@@ -149,6 +152,7 @@ class SubprocessSupervisor:
                 remaining = deadline - time.monotonic()
                 await asyncio.sleep(min(poll_interval, max(0.0, remaining)))
 
+        force_kill = getattr(signal, "SIGKILL", signal.SIGTERM)
         for name, pid in list(self._pids.items()):
-            _signal_group(pid, signal.SIGKILL)
+            _signal_group(pid, force_kill)
             self._pids.pop(name, None)
