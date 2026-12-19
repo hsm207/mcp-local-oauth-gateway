@@ -14,17 +14,20 @@ from local_mcp_gateway import supervisor
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
 
 
-def test_load_mcp_servers_config_rejects_invalid_json(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "payload,match",
+    [
+        ({"mcpServers": []}, "must be an object"),
+        ({"mcpServers": {"x": {}}}, "missing 'command'"),
+    ],
+)
+def test_load_mcp_servers_config_rejects_invalid_json(tmp_path: Path, payload: dict[str, Any], match: str) -> None:
     """Given malformed mcpServers JSON, when loading config, then ValueError is raised."""
-    bad_root = tmp_path / "bad_root.json"
-    bad_root.write_text(json.dumps({"mcpServers": []}), encoding="utf-8")
-    with pytest.raises(ValueError, match="must be an object"):
-        load_mcp_servers_config(bad_root)
+    cfg_path = tmp_path / "bad.json"
+    cfg_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    bad_entry = tmp_path / "bad_entry.json"
-    bad_entry.write_text(json.dumps({"mcpServers": {"x": {}}}), encoding="utf-8")
-    with pytest.raises(ValueError, match="missing 'command'"):
-        load_mcp_servers_config(bad_entry)
+    with pytest.raises(ValueError, match=match):
+        load_mcp_servers_config(cfg_path)
 
 
 def test_supervisor_pid_alive_and_signal_group(monkeypatch: pytest.MonkeyPatch) -> None:

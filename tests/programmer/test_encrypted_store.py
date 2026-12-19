@@ -55,9 +55,17 @@ def test_fernet_key_created_and_reloaded_from_sibling_key_file(tmp_path: Path, m
     assert derive_or_load_fernet_key(state_path) == created
 
 
-def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -> None:
+def test_fernet_codec_decode_empty_bytes_returns_empty_dict() -> None:
+    """Given an empty byte payload, when decoding, then an empty dict is returned."""
     codec = FernetCodec(Fernet.generate_key())
+
     assert codec.decode(b"") == {}
+
+
+def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -> None:
+    """Given a corrupt encrypted blob, when decoding, then RuntimeError is raised."""
+    codec = FernetCodec(Fernet.generate_key())
+
     with pytest.raises(RuntimeError, match="Failed to decrypt"):
         codec.decode(b"not-a-valid-fernet-token", source=tmp_path / "state.json")
 

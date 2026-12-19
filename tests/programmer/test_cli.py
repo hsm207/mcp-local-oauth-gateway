@@ -44,8 +44,8 @@ def test_build_auth_provider_returns_github_provider_when_env_set(
     assert isinstance(provider, HardenedGitHubProvider)
 
 
-def test_cli_validation_errors(tmp_path: Path) -> None:
-    """Given non-loopback host or unknown auth mode, when CLI builds config/provider, then it rejects."""
+def test_build_gateway_config_rejects_non_loopback_host(tmp_path: Path) -> None:
+    """Given a non-loopback host, when build_gateway_config runs, then ValueError is raised."""
     args = argparse.Namespace(
         public_url=PUBLIC_URL,
         host="0.0.0.0",
@@ -53,12 +53,17 @@ def test_cli_validation_errors(tmp_path: Path) -> None:
         owner=["octocat"],
         state_path=tmp_path / "state.json",
         media_threshold_kb=250,
-        auth="unknown",
     )
+
     with pytest.raises(ValueError, match="loopback"):
         cli.build_gateway_config(args, [])
 
+
+def test_build_auth_provider_rejects_unsupported_auth_mode(tmp_path: Path) -> None:
+    """Given an unsupported auth mode, when build_auth_provider runs, then SystemExit is raised."""
+    args = argparse.Namespace(auth="unknown")
     cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=("octocat",))
+
     with pytest.raises(SystemExit, match="Unsupported auth mode"):
         cli.build_auth_provider(args, cfg)
 
