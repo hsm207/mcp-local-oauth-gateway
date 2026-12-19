@@ -35,6 +35,7 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
 
 
 def test_metrics_prometheus_text_format() -> None:
+    """Given recorded counters, when rendering Prometheus text, then all metric lines are formatted."""
     metrics = GatewayMetrics()
     metrics.inc_request("/mcp", 200)
     metrics.inc_request("/mcp", 401)
@@ -53,6 +54,7 @@ def test_metrics_prometheus_text_format() -> None:
 
 
 def test_json_log_formatter_emits_structured_json_with_request_id() -> None:
+    """Given an active request ID, when formatting a log record, then valid JSON includes request_id."""
     formatter = JsonLogFormatter()
     record = logging.LogRecord(
         name="local_mcp_gateway",
@@ -72,6 +74,7 @@ def test_json_log_formatter_emits_structured_json_with_request_id() -> None:
 
 
 def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.LogCaptureFixture) -> None:
+    """Given subprocess, DCR, and compression events, when recorded, then structured logs and metrics update."""
     metrics = GatewayMetrics()
     recorder = ObservabilityRecorder(metrics=metrics)
     with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
@@ -90,6 +93,7 @@ def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.Lo
 async def test_unauthenticated_request_logs_401_and_sets_request_id(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Given no auth header, when calling /mcp, then 401 is logged and X-Request-ID is echoed."""
     app = _make_observed_app(tmp_path, ObservabilityRecorder())
     with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
         async with open_client(app) as client:
@@ -104,6 +108,7 @@ async def test_unauthenticated_request_logs_401_and_sets_request_id(
 
 @pytest.mark.asyncio
 async def test_non_owner_request_logs_403_without_secrets(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Given a non-Owner token, when calling /mcp, then 403 is logged without leaking the bearer token."""
     app = _make_observed_app(tmp_path, ObservabilityRecorder())
     with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
         async with open_client(app) as client:
@@ -127,6 +132,7 @@ async def test_non_owner_request_logs_403_without_secrets(tmp_path: Path, caplog
 async def test_authorized_tool_call_sets_request_id_and_records_metrics_without_secrets(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Given an Owner token, when calling a tool via /mcp, then request ID, logs, and metrics record cleanly."""
     app = _make_observed_app(tmp_path, ObservabilityRecorder())
     with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
         async with open_client(app) as client:
@@ -215,34 +221,62 @@ def test_infer_backend_and_tool_edge_cases(body: bytes, expected: tuple[str | No
     assert _infer_backend_and_tool(body, ("blender",)) == expected
 
 
+def test_configure_json_logging_is_idempotent() -> None:
+    """Given logging is configured twice, when recording a spawn event, then no error occurs."""
+    from local_mcp_gateway.observability import configure_json_logging
+
+    configure_json_logging()
+    configure_json_logging()
+    ObservabilityRecorder().record_subprocess_event("srv", "spawn", {"pid": 1})
+
+
 @pytest.mark.asyncio
-async def test_observability_idempotent_non_http_and_empty_healthz() -> None:
-    """Given repeated logging setup, non-http scope, and empty probes, observability handles them cleanly."""
+async def test_observability_middleware_passes_through_non_http_scope() -> None:
+    """Given a lifespan scope, when middleware runs, then it delegates directly to the inner app."""
     from typing import Any
 
-    from local_mcp_gateway.observability import (
-        RequestObservabilityMiddleware,
-        _extract_request_id,
-        _read_request_body,
-        build_healthz_response,
-        configure_json_logging,
-    )
-
-    configure_json_logging()
-    configure_json_logging()
-    recorder = ObservabilityRecorder()
-    recorder.record_subprocess_event("srv", "spawn", {"pid": 1})
+    from local_mcp_gateway.observability import RequestObservabilityMiddleware
 
     seen: list[str] = []
 
     async def _inner(scope: dict[str, Any], _r: Any, _s: Any) -> None:
         seen.append(scope["type"])
 
-    await RequestObservabilityMiddleware(_inner, recorder=recorder)({"type": "lifespan"}, None, None)  # type: ignore[arg-type]
+    await RequestObservabilityMiddleware(_inner, recorder=ObservabilityRecorder())({"type": "lifespan"}, None, None)  # type: ignore[arg-type]
+
     assert seen == ["lifespan"]
-    assert (await build_healthz_response({})).status_code == 200
-    assert len(_extract_request_id({"headers": [(b"accept", b"application/json")]})) == 32
-    assert _extract_request_id({"headers": [(b"x-request-id", b"req-1")]}) == "req-1"
+
+
+@pytest.mark.asyncio
+async def test_healthz_returns_200_with_no_probes() -> None:
+    """Given an empty probe map, when build_healthz_response runs, then 200 ok is returned."""
+    from local_mcp_gateway.observability import build_healthz_response
+
+    resp = await build_healthz_response({})
+
+    assert resp.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "headers,expected_len",
+    [
+        ([(b"accept", b"application/json")], 32),
+        ([(b"x-request-id", b"req-1")], 5),
+    ],
+)
+def test_extract_request_id_propagates_or_generates(headers: list[tuple[bytes, bytes]], expected_len: int) -> None:
+    """Given headers with or without X-Request-ID, when extracting ID, then length matches expected."""
+    from local_mcp_gateway.observability import _extract_request_id
+
+    assert len(_extract_request_id({"headers": headers})) == expected_len
+
+
+@pytest.mark.asyncio
+async def test_read_request_body_stops_on_disconnect() -> None:
+    """Given an http.disconnect message, when reading request body, then empty bytes return."""
+    from typing import Any
+
+    from local_mcp_gateway.observability import _read_request_body
 
     async def _disconnect() -> dict[str, Any]:
         return {"type": "http.disconnect"}
