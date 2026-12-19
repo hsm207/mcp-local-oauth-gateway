@@ -308,8 +308,7 @@ async def test_proxy_aggregates_namespaced_tools_and_forwards_calls(tmp_path: Pa
     config = GatewayConfig(public_url=PUBLIC_URL, state_path=tmp_path / "state.json")
     gateway = create_gateway_server(
         config,
-        auth_provider=None,
-        client_factories={"blender": lambda: Client(make_upstream_mcp())},
+        GatewayRuntimeOptions(client_factories={"blender": lambda: Client(make_upstream_mcp())}),
     )
     async with Client(gateway) as client:
         assert "blender_ping" in [t.name for t in await client.list_tools()]

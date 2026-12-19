@@ -92,9 +92,11 @@ def create_gateway_app(
     factories = _resolve_factories(config, opts.client_factories)
     mcp = create_gateway_server(
         config,
-        auth_provider=opts.auth_provider,
-        client_factories=factories,
-        observability=recorder,
+        GatewayRuntimeOptions(
+            auth_provider=opts.auth_provider,
+            client_factories=factories,
+            observability=recorder,
+        ),
     )
     extra_middleware = _build_middleware(config, recorder, tuple(factories.keys()), opts.auth_provider)
     app = mcp.http_app(
@@ -114,21 +116,19 @@ def create_gateway_app(
 
 def create_gateway_server(
     config: GatewayConfig,
-    *,
-    auth_provider: AuthProvider | None = None,
-    client_factories: dict[str, ClientFactory] | None = None,
-    observability: ObservabilityRecorder | None = None,
+    options: GatewayRuntimeOptions | None = None,
 ) -> FastMCP:
     """Create the FastMCP proxy server aggregating namespaced upstream providers."""
-    mcp = FastMCP(name=config.name, auth=auth_provider)
+    opts = options if options is not None else GatewayRuntimeOptions()
+    mcp = FastMCP(name=config.name, auth=opts.auth_provider)
     if config.enable_media_compression:
         mcp.add_middleware(
             MediaCompressionMiddleware(
                 threshold_bytes=config.media_threshold_bytes,
-                on_compressed=observability.record_compression if observability else None,
+                on_compressed=opts.observability.record_compression if opts.observability else None,
             )
         )
-    for server_name, factory in _resolve_factories(config, client_factories).items():
+    for server_name, factory in _resolve_factories(config, opts.client_factories).items():
         mcp.add_provider(ProxyProvider(factory), namespace=server_name)
     return mcp
 
