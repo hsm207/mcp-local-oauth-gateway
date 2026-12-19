@@ -160,7 +160,7 @@ def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch:
     assert cfg.public_url == PUBLIC_URL
     assert cfg.host == "127.0.0.1"
     assert cfg.port == 9292
-    assert cfg.allowed_owners == ["octocat"]
+    assert cfg.allowed_owners == ("octocat",)
     assert cfg.media_threshold_bytes == 300 * 1024
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == 9292

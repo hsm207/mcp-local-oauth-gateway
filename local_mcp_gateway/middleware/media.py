@@ -16,9 +16,9 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from mcp.types import ImageContent
 from PIL import Image, UnidentifiedImageError
 
-logger = logging.getLogger(__name__)
+from local_mcp_gateway.defaults import DEFAULT_MEDIA_THRESHOLD_BYTES
 
-DEFAULT_MEDIA_THRESHOLD_BYTES = 250 * 1024  # 250 KB
+logger = logging.getLogger(__name__)
 
 
 def _detect_mime_type(raw_bytes: bytes) -> str | None:
