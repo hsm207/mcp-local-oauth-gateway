@@ -29,6 +29,17 @@ from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, crea
 from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy, compress_image_bytes
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
 from tests.conftest import (
+    HTTP_BAD_REQUEST,
+    HTTP_CREATED,
+    HTTP_FORBIDDEN,
+    HTTP_FOUND,
+    HTTP_OK,
+    HTTP_SEE_OTHER,
+    HTTP_TEMPORARY_REDIRECT,
+    HTTP_UNAUTHORIZED,
+    HTTP_UNPROCESSABLE,
+)
+from tests.conftest import (
     PUBLIC_URL,
     StaticTokenAuthProvider,
     make_owner_token,
@@ -105,7 +116,7 @@ async def _register_and_login(
             "scope": "read:user",
         },
     )
-    assert reg.status_code in (200, 201)
+    assert reg.status_code in (HTTP_OK, HTTP_CREATED)
     client_id = reg.json()["client_id"]
     verifier, challenge = _pkce_pair()
 
@@ -122,7 +133,7 @@ async def _register_and_login(
         },
         follow_redirects=False,
     )
-    assert auth_resp.status_code in (302, 303, 307)
+    assert auth_resp.status_code in (HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT)
     gh_state = parse_qs(urlsplit(auth_resp.headers["location"]).query)["state"][0]
 
     cb_resp = await client.get(
@@ -130,7 +141,7 @@ async def _register_and_login(
         params={"code": "gh-auth-code", "state": gh_state},
         follow_redirects=False,
     )
-    assert cb_resp.status_code in (302, 303, 307)
+    assert cb_resp.status_code in (HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT)
     gateway_code = parse_qs(urlsplit(cb_resp.headers["location"]).query)["code"][0]
 
     tok_resp = await client.post(
@@ -143,7 +154,7 @@ async def _register_and_login(
             "code_verifier": verifier,
         },
     )
-    assert tok_resp.status_code == 200, tok_resp.text
+    assert tok_resp.status_code == HTTP_OK, tok_resp.text
     tokens = tok_resp.json()
     assert tokens.get("refresh_token")
     return client_id, tokens["refresh_token"]
@@ -154,7 +165,7 @@ async def test_well_known_oauth_discovery(gateway_app: Any) -> None:
     """Given the gateway app, when requesting OAuth metadata discovery, then endpoints are advertised."""
     async with open_client(gateway_app) as client:
         resp = await client.get("/.well-known/oauth-authorization-server")
-        assert resp.status_code == 200
+        assert resp.status_code == HTTP_OK
         data = resp.json()
         assert data["issuer"].startswith(PUBLIC_URL)
         assert data["authorization_endpoint"].startswith(PUBLIC_URL)
@@ -183,7 +194,7 @@ async def test_dcr_disallowed_redirect_uri_rejected(gateway_app: Any, bad_uri: s
                 "response_types": ["code"],
             },
         )
-        assert resp.status_code in (400, 422)
+        assert resp.status_code in (HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE)
 
 
 @pytest.mark.asyncio
@@ -199,7 +210,7 @@ async def test_dcr_allowed_redirect_uri_succeeds(gateway_app: Any) -> None:
                 "response_types": ["code"],
             },
         )
-        assert resp.status_code in (200, 201)
+        assert resp.status_code in (HTTP_OK, HTTP_CREATED)
         assert resp.json()["client_id"]
 
 
@@ -240,7 +251,7 @@ async def test_refresh_token_rotates_and_rejects_reuse(gateway_app: Any, monkeyp
             "/token",
             data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id},
         )
-        assert rotated.status_code == 200, rotated.text
+        assert rotated.status_code == HTTP_OK, rotated.text
         rt2 = rotated.json()["refresh_token"]
         assert rt2 and rt2 != rt1
 
@@ -248,7 +259,7 @@ async def test_refresh_token_rotates_and_rejects_reuse(gateway_app: Any, monkeyp
             "/token",
             data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id},
         )
-        assert reused.status_code in (400, 401)
+        assert reused.status_code in (HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED)
 
 
 @pytest.mark.asyncio
@@ -273,7 +284,7 @@ async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatc
             "/token",
             data={"grant_type": "refresh_token", "refresh_token": rt1, "client_id": client_id},
         )
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == HTTP_OK, resp.text
         rt2 = resp.json()["refresh_token"]
         assert rt2 and rt2 != rt1
 
@@ -282,11 +293,11 @@ async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatc
             "/token",
             data={"grant_type": "refresh_token", "refresh_token": rt2, "client_id": client_id},
         )
-        assert resp2.status_code == 200, resp2.text
+        assert resp2.status_code == HTTP_OK, resp2.text
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("token,expected_status", [("tok-non-owner", 403), ("tok-owner", 200)])
+@pytest.mark.parametrize("token,expected_status", [("tok-non-owner", HTTP_FORBIDDEN), ("tok-owner", HTTP_OK)])
 async def test_mcp_enforces_single_owner_authorization(tmp_path: Path, token: str, expected_status: int) -> None:
     """Given an authenticated token, when calling /mcp, then only the configured Owner receives 200."""
     auth = StaticTokenAuthProvider(

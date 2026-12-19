@@ -10,6 +10,7 @@ from starlette.routing import Route
 
 from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
 from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
+from tests.conftest import HTTP_NOT_FOUND
 from tests.conftest import open_client
 
 HTTP_OK = 200
@@ -58,7 +59,7 @@ async def test_register_rate_limit_middleware_returns_429_with_retry_after() -> 
     assert second.status_code == HTTP_TOO_MANY_REQUESTS
     assert second.headers["Retry-After"] == "3"
     assert events == [("203.0.113.9", 3)]
-    assert ignored.status_code == 404
+    assert ignored.status_code == HTTP_NOT_FOUND
 
 
 def test_extract_client_ip_defaults_to_unknown() -> None:

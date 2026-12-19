@@ -25,6 +25,7 @@ from PIL import Image
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import ObservabilityRecorder
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
+from tests.conftest import HTTP_OK
 from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, open_client
 from tests.conftest import parse_mcp_response as _parse_mcp_response
 
@@ -68,7 +69,7 @@ async def _rpc_call(
         },
         timeout=60.0,
     )
-    assert resp.status_code == 200, f"{method} failed with {resp.status_code}: {resp.text[:300]}"
+    assert resp.status_code == HTTP_OK, f"{method} failed with {resp.status_code}: {resp.text[:300]}"
     assert resp.headers.get("X-Request-ID")
     data = _parse_mcp_response(resp)
     assert "error" not in data, f"JSON-RPC error for {method}: {data['error']}"
@@ -147,7 +148,7 @@ async def test_server_everything_list_and_execute_via_streamable_http() -> None:
         assert "42" in sum_text
 
         metrics_resp = await client.get("/metrics")
-        assert metrics_resp.status_code == 200
+        assert metrics_resp.status_code == HTTP_OK
         assert f'gateway_tool_calls_total{{backend="everything",tool="{echo_tool["name"]}"}} 1' in metrics_resp.text
 
 

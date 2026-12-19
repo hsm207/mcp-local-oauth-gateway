@@ -21,6 +21,21 @@ from local_mcp_gateway.defaults import DEFAULT_MAX_CLIENTS
 
 PUBLIC_URL = "https://gateway.example.test"
 
+HTTP_OK = 200
+HTTP_CREATED = 201
+HTTP_FOUND = 302
+HTTP_SEE_OTHER = 303
+HTTP_TEMPORARY_REDIRECT = 307
+HTTP_BAD_REQUEST = 400
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+HTTP_NOT_FOUND = 404
+HTTP_UNPROCESSABLE = 422
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVICE_UNAVAILABLE = 503
+CLI_USAGE_EXIT_CODE = 2
+CLI_OK_EXIT_CODE = 0
+
 
 class StaticTokenAuthProvider(AuthProvider):
     """Fake AuthProvider serving a fixed mapping of bearer tokens to AccessToken objects."""

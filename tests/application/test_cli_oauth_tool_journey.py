@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from cryptography.fernet import Fernet
 
+from tests.conftest import HTTP_CREATED, HTTP_FOUND, HTTP_OK, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT
 from tests.conftest import parse_mcp_response as _parse_mcp_body
 from tests.conftest import pkce_pair as _pkce_pair
 
@@ -41,7 +42,7 @@ def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float
             raise AssertionError(f"Gateway subprocess exited early with code {proc.returncode}")
         try:
             resp = httpx.get(f"{base_url}/healthz", timeout=6.0)
-            if resp.status_code == 200:
+            if resp.status_code == HTTP_OK:
                 return
         except httpx.HTTPError:
             pass
@@ -104,7 +105,7 @@ def _perform_oauth_pkce(client: httpx.Client, redirect_uri: str) -> str:
             "scope": "read:user",
         },
     )
-    assert reg.status_code in (200, 201), reg.text
+    assert reg.status_code in (HTTP_OK, HTTP_CREATED), reg.text
     client_id = reg.json()["client_id"]
     verifier, challenge = _pkce_pair()
     auth_resp = client.get(
@@ -120,10 +121,10 @@ def _perform_oauth_pkce(client: httpx.Client, redirect_uri: str) -> str:
         },
         follow_redirects=False,
     )
-    assert auth_resp.status_code in (302, 303, 307)
+    assert auth_resp.status_code in (HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT)
     gh_state = parse_qs(urlsplit(auth_resp.headers["location"]).query)["state"][0]
     cb_resp = client.get("/auth/callback", params={"code": "e2e-gh-code", "state": gh_state}, follow_redirects=False)
-    assert cb_resp.status_code in (302, 303, 307)
+    assert cb_resp.status_code in (HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT)
     gateway_code = parse_qs(urlsplit(cb_resp.headers["location"]).query)["code"][0]
     tok_resp = client.post(
         "/token",
@@ -135,7 +136,7 @@ def _perform_oauth_pkce(client: httpx.Client, redirect_uri: str) -> str:
             "code_verifier": verifier,
         },
     )
-    assert tok_resp.status_code == 200, tok_resp.text
+    assert tok_resp.status_code == HTTP_OK, tok_resp.text
     return str(tok_resp.json()["access_token"])
 
 
@@ -178,6 +179,6 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
                 headers=headers,
             )
 
-    assert call_resp.status_code == 200
+    assert call_resp.status_code == HTTP_OK
     assert call_resp.headers.get("X-Request-ID")
     assert "e2e-hello" in "".join(c.get("text", "") for c in _parse_mcp_body(call_resp)["result"]["content"])

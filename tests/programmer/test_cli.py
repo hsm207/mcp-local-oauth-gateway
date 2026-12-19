@@ -12,7 +12,7 @@ import pytest
 from local_mcp_gateway import cli
 from local_mcp_gateway.auth.github import HardenedGitHubProvider
 from local_mcp_gateway.gateway import GatewayConfig
-from tests.conftest import PUBLIC_URL
+from tests.conftest import CLI_OK_EXIT_CODE, CLI_USAGE_EXIT_CODE, PUBLIC_URL
 
 
 def test_build_auth_provider_exits_when_github_env_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -121,7 +121,7 @@ def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.Captu
     cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         cli.main(["--public-url", PUBLIC_URL, "--host", "0.0.0.0", "--config", str(cfg_file), "--owner", "octocat"])
-    assert exc.value.code == 2
+    assert exc.value.code == CLI_USAGE_EXIT_CODE
     assert "loopback" in capsys.readouterr().err.lower()
 
 
@@ -133,4 +133,4 @@ def test_cli_module_main_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["local-mcp-gateway", "--help"])
     with pytest.raises(SystemExit) as exc:
         runpy.run_module("local_mcp_gateway.cli", run_name="__main__")
-    assert exc.value.code == 0
+    assert exc.value.code == CLI_OK_EXIT_CODE

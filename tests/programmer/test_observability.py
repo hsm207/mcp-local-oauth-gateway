@@ -13,6 +13,7 @@ from fastmcp import Client
 
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import GatewayMetrics, JsonLogFormatter, ObservabilityRecorder
+from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED
 from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, make_upstream_mcp, open_client
 
 
@@ -98,7 +99,7 @@ async def test_unauthenticated_request_logs_401_and_sets_request_id(
     with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
         async with open_client(app) as client:
             resp = await client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-            assert resp.status_code == 401
+            assert resp.status_code == HTTP_UNAUTHORIZED
             assert resp.headers.get("X-Request-ID")
 
             body = (await client.get("/metrics")).text
@@ -117,7 +118,7 @@ async def test_non_owner_request_logs_403_without_secrets(tmp_path: Path, caplog
                 json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
                 headers={"Authorization": "Bearer tok-other"},
             )
-            assert resp.status_code == 403
+            assert resp.status_code == HTTP_FORBIDDEN
             assert resp.headers.get("X-Request-ID")
 
             body = (await client.get("/metrics")).text
@@ -146,7 +147,7 @@ async def test_authorized_tool_call_sets_request_id_and_records_metrics_without_
                 },
                 headers={"Authorization": "Bearer tok-owner", "Accept": "application/json, text/event-stream"},
             )
-            assert resp.status_code == 200
+            assert resp.status_code == HTTP_OK
             assert resp.headers.get("X-Request-ID")
 
             body = (await client.get("/metrics")).text
@@ -170,7 +171,7 @@ async def test_healthz_returns_200_when_backends_healthy(tmp_path: Path) -> None
     async with open_client(app) as client:
         resp = await client.get("/healthz")
 
-    assert resp.status_code == 200
+    assert resp.status_code == HTTP_OK
     assert resp.json()["backends"]["blender"]["status"] == "ok"
 
 
@@ -195,7 +196,7 @@ async def test_healthz_returns_503_when_backend_probe_times_out(tmp_path: Path) 
     async with open_client(app) as client:
         resp = await client.get("/healthz")
 
-    assert resp.status_code == 503
+    assert resp.status_code == HTTP_SERVICE_UNAVAILABLE
     assert resp.json()["backends"]["blender"]["status"] == "error"
 
 
@@ -254,7 +255,7 @@ async def test_healthz_returns_200_with_no_probes() -> None:
 
     resp = await build_healthz_response({})
 
-    assert resp.status_code == 200
+    assert resp.status_code == HTTP_OK
 
 
 @pytest.mark.parametrize(
