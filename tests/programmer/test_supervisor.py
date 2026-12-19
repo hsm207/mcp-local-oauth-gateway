@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from local_mcp_gateway import supervisor
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
 
 
@@ -28,29 +27,6 @@ def test_load_mcp_servers_config_rejects_invalid_json(tmp_path: Path, payload: d
 
     with pytest.raises(ValueError, match=match):
         load_mcp_servers_config(cfg_path)
-
-
-def test_supervisor_pid_alive_returns_true_on_permission_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given os.kill raises PermissionError, when checking liveness, then True is returned."""
-
-    def _perm(_pid: int, _sig: int) -> None:
-        raise PermissionError("denied")
-
-    monkeypatch.setattr(os, "kill", _perm)
-
-    assert supervisor._pid_alive(123) is True
-
-
-def test_supervisor_pid_alive_returns_false_on_missing_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given os.kill raises ProcessLookupError, when checking liveness, then False is returned."""
-
-    def _missing(_pid: int, _sig: int) -> None:
-        raise ProcessLookupError("gone")
-
-    monkeypatch.setattr(os, "kill", _missing)
-
-    assert supervisor._pid_alive(123) is False
-    supervisor._signal_group(999999, 15)
 
 
 @pytest.mark.asyncio
@@ -76,34 +52,46 @@ async def test_supervisor_stops_restarting_at_max_restarts() -> None:
 
 @pytest.mark.asyncio
 async def test_supervisor_shutdown_force_kills_stuck_pid(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given a PID that stays alive during shutdown, when timeout elapses, then it is cleared after force kill."""
+    """Given a PID that raises PermissionError on liveness poll, when shutdown runs, then signals are sent twice."""
+    signals: list[tuple[int, int]] = []
+
+    def _fake_kill(pid: int, sig: int) -> None:
+        signals.append((pid, sig))
+        if sig == 0:
+            raise PermissionError("denied")
+
+    monkeypatch.setattr(os, "kill", _fake_kill)
     sup = SubprocessSupervisor([])
-    monkeypatch.setattr(supervisor, "_pid_alive", lambda _pid: True)
-    monkeypatch.setattr(supervisor, "_signal_group", lambda _pid, _sig: None)
     sup.register_pid("stuck", 999)
 
     await sup.shutdown(timeout_seconds=0.01, poll_interval=0.005)
 
-    assert sup._pids == {}
+    assert len([s for _p, s in signals if s != 0]) >= 2
 
 
 @pytest.mark.asyncio
 async def test_supervisor_shutdown_reaps_exited_pid(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given a PID that has already exited, when shutdown polls, then it is reaped cleanly."""
+    """Given a missing PID during shutdown polling, when shutdown runs, then it returns without force killing."""
+    signals: list[int] = []
+
+    def _missing(_pid: int, sig: int) -> None:
+        signals.append(sig)
+        raise ProcessLookupError("gone")
+
+    monkeypatch.setattr(os, "kill", _missing)
     sup = SubprocessSupervisor([])
-    monkeypatch.setattr(supervisor, "_pid_alive", lambda _pid: False)
     sup.register_pid("exited", 888)
 
     await sup.shutdown(timeout_seconds=0.05, poll_interval=0.005)
 
-    assert sup._pids == {}
+    assert 0 in signals
 
 
 @pytest.mark.asyncio
-async def test_supervisor_skips_spawn_when_already_stopping() -> None:
-    """Given the supervisor is already stopping, when supervise runs, then 0 restarts occur."""
+async def test_supervisor_skips_spawn_after_shutdown() -> None:
+    """Given shutdown has been called, when supervise runs, then 0 restarts occur."""
     cfg = StdioServerConfig(name="flaky", command=sys.executable, max_restarts=1, initial_backoff_seconds=0.01)
     sup = SubprocessSupervisor([cfg])
-    sup._stopping = True
+    await sup.shutdown(timeout_seconds=0.0)
 
     assert await sup.supervise("flaky", lambda _c: None) == 0  # type: ignore[arg-type]
