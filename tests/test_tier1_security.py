@@ -25,7 +25,8 @@ from mcp.types import CallToolResult, ImageContent
 from PIL import Image
 
 from local_mcp_gateway import cli
-from local_mcp_gateway.auth.github import FernetCodec, HardenedGitHubProvider, InMemoryStore, _normalize_fernet_key
+from local_mcp_gateway.auth.github import HardenedGitHubProvider
+from local_mcp_gateway.auth.storage import FernetCodec, InMemoryStore, normalize_fernet_key
 from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app, create_gateway_server
 from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, compress_image_bytes
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
@@ -223,9 +224,7 @@ async def test_dcr_max_clients_lru_eviction(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_refresh_token_rotates_and_rejects_reuse(
-    gateway_app: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_refresh_token_rotates_and_rejects_reuse(gateway_app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_github_http(monkeypatch)
     async with open_client(gateway_app) as client:
         client_id, rt1 = await _register_and_login(client)
@@ -246,9 +245,7 @@ async def test_refresh_token_rotates_and_rejects_reuse(
 
 
 @pytest.mark.asyncio
-async def test_rotated_refresh_token_survives_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_github_http(monkeypatch)
     state_path = tmp_path / "state.json"
 
@@ -295,10 +292,14 @@ async def test_non_owner_github_user_gets_403_and_owner_passes(tmp_path: Path) -
     headers_base = {"Accept": "application/json, text/event-stream"}
 
     async with open_client(app) as client:
-        resp_403 = await client.post("/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-non-owner"})
+        resp_403 = await client.post(
+            "/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-non-owner"}
+        )
         assert resp_403.status_code == 403
 
-        resp_200 = await client.post("/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-owner"})
+        resp_200 = await client.post(
+            "/mcp", json=payload, headers={**headers_base, "Authorization": "Bearer tok-owner"}
+        )
         assert resp_200.status_code == 200
         assert "blender_ping" in resp_200.text
 
@@ -319,13 +320,14 @@ async def test_proxy_aggregates_namespaced_tools_and_forwards_calls(tmp_path: Pa
 
 @pytest.mark.asyncio
 async def test_split_store_layers_and_key_normalization() -> None:
-    codec = FernetCodec(_normalize_fernet_key("short-passphrase"))
+    codec = FernetCodec(normalize_fernet_key("short-passphrase"))
     blob = codec.encode({"a": {"k": {"value": {"v": 1}}}})
     assert codec.decode(blob)["a"]["k"]["value"]["v"] == 1
 
-    store = InMemoryStore()
-    await store.put("k1", {"v": 1}, ttl=0.01)
-    await asyncio.sleep(0.02)
+    now = [100.0]
+    store = InMemoryStore(clock=lambda: now[0])
+    await store.put("k1", {"v": 1}, ttl=10.0)
+    now[0] = 111.0
     assert await store.get("k1") is None
     assert await store.ttl("k1") == (None, None)
 
@@ -354,9 +356,7 @@ async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.Lo
 
 
 @pytest.mark.parametrize("auth_mode", ["local"])
-def test_cli_fails_fast_for_unsupported_auth_mode(
-    auth_mode: str, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_fails_fast_for_unsupported_auth_mode(auth_mode: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         cli.build_parser().parse_args(
             ["--public-url", PUBLIC_URL, "--config", "mcp.json", "--owner", "octocat", "--auth", auth_mode]
@@ -393,7 +393,11 @@ async def test_supervisor_config_loader_and_restart_loop(tmp_path: Path) -> None
         encoding="utf-8",
     )
     servers = load_mcp_servers_config(cfg_path)
-    assert (servers[0].max_restarts, servers[0].initial_backoff_seconds, servers[0].max_backoff_seconds) == (2, 0.1, 1.0)
+    assert (servers[0].max_restarts, servers[0].initial_backoff_seconds, servers[0].max_backoff_seconds) == (
+        2,
+        0.1,
+        1.0,
+    )
 
     events: list[tuple[str, str]] = []
     supervisor = SubprocessSupervisor(servers, on_event=lambda name, ev, _d: events.append((name, ev)))
