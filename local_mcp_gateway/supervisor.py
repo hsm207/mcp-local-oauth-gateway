@@ -125,9 +125,7 @@ class SubprocessSupervisor:
 
         deadline = time.monotonic() + max(0.0, timeout_seconds)
         while self._pids and time.monotonic() < deadline:
-            for name, pid in list(self._pids.items()):
-                if not _pid_alive(pid):
-                    self._pids.pop(name, None)
+            self._reap_exited_pids()
             if self._pids:
                 remaining = deadline - time.monotonic()
                 await asyncio.sleep(min(poll_interval, max(0.0, remaining)))
@@ -136,6 +134,11 @@ class SubprocessSupervisor:
         for name, pid in list(self._pids.items()):
             _signal_group(pid, force_kill)
             self._pids.pop(name, None)
+
+    def _reap_exited_pids(self) -> None:
+        for name, pid in list(self._pids.items()):
+            if not _pid_alive(pid):
+                self._pids.pop(name, None)
 
 
 def _pid_alive(pid: int) -> bool:
