@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,7 +16,8 @@ from cryptography.fernet import Fernet
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider
 
-from local_mcp_gateway.auth.github import DEFAULT_MAX_CLIENTS, HardenedGitHubProvider
+from local_mcp_gateway.auth.github import HardenedGitHubProvider
+from local_mcp_gateway.defaults import DEFAULT_MAX_CLIENTS
 
 PUBLIC_URL = "https://gateway.example.test"
 
@@ -76,6 +80,20 @@ async def open_client(app: Any, *, timeout: float = 10.0) -> AsyncIterator[httpx
             timeout=timeout,
         ) as client:
             yield client
+
+
+def pkce_pair(verifier: str = "pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz") -> tuple[str, str]:
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def parse_mcp_response(resp: httpx.Response) -> dict[str, Any]:
+    if "text/event-stream" in resp.headers.get("content-type", ""):
+        for line in resp.text.splitlines():
+            if line.startswith("data: "):
+                return json.loads(line[6:])
+        raise AssertionError(f"No SSE data line in response: {resp.text[:300]}")
+    return resp.json()
 
 
 @pytest.fixture

@@ -26,6 +26,7 @@ from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app
 from local_mcp_gateway.observability import ObservabilityRecorder
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
 from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, open_client
+from tests.conftest import parse_mcp_response as _parse_mcp_response
 
 IMAGE_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "image_server.py"
 THRESHOLD_BYTES = 250 * 1024
@@ -48,17 +49,6 @@ def _image_fixture_config() -> StdioServerConfig:
         command=sys.executable,
         args=[str(IMAGE_FIXTURE)],
     )
-
-
-def _parse_mcp_response(resp: httpx.Response) -> dict[str, Any]:
-    """Parse a JSON or SSE Streamable HTTP MCP response body."""
-    content_type = resp.headers.get("content-type", "")
-    if "text/event-stream" in content_type:
-        for line in resp.text.splitlines():
-            if line.startswith("data: "):
-                return json.loads(line[6:])
-        raise AssertionError(f"No SSE data line in response: {resp.text[:300]}")
-    return resp.json()
 
 
 async def _rpc_call(
