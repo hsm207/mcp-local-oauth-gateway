@@ -22,7 +22,10 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
+from local_mcp_gateway.core import RateLimitPolicy
 from local_mcp_gateway.defaults import (
+    DEFAULT_DCR_RATE_LIMIT_PER_MIN,
+    DEFAULT_DCR_RATE_WINDOW_SECONDS,
     DEFAULT_MAX_CLIENTS,
     DEFAULT_MEDIA_THRESHOLD_BYTES,
     DEFAULT_READINESS_TIMEOUT_SECONDS,
@@ -30,6 +33,7 @@ from local_mcp_gateway.defaults import (
 )
 from local_mcp_gateway.middleware.authz import OwnerOnlyMiddleware
 from local_mcp_gateway.middleware.media import MediaCompressionMiddleware
+from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from local_mcp_gateway.observability import (
     ObservabilityRecorder,
     RequestObservabilityMiddleware,
@@ -166,6 +170,19 @@ def _build_middleware(
                 allowed_owners=config.allowed_owners,
                 protected_paths=("/mcp",),
                 on_auth_failure=recorder.record_auth_failure,
+            )
+        )
+    if auth_provider is not None:
+        middleware.append(
+            ASGIMiddleware(
+                RegisterRateLimitMiddleware,
+                policy=RateLimitPolicy(
+                    max_requests=DEFAULT_DCR_RATE_LIMIT_PER_MIN,
+                    window_seconds=DEFAULT_DCR_RATE_WINDOW_SECONDS,
+                ),
+                on_rate_limited=lambda _ip, retry_after: recorder.record_dcr_event(
+                    "rate_limited", client_id=f"retry_after={retry_after}s"
+                ),
             )
         )
     return middleware

@@ -7,7 +7,9 @@ the edges and delegate authorization and DCR decisions here.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+import time
+from collections import deque
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -118,3 +120,46 @@ class DcrPolicy:
         if client_id not in current_order:
             return list(current_order)
         return [cid for cid in current_order if cid != client_id] + [client_id]
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimitPolicy:
+    """Sliding-window per-IP rate limit with exponential backoff (spec Section 7)."""
+
+    max_requests: int = 10
+    window_seconds: float = 60.0
+    base_backoff_seconds: float = 1.0
+    max_backoff_seconds: float = 60.0
+
+
+class RateLimiter:
+    """Pure in-memory per-IP rate limiter enforcing RateLimitPolicy."""
+
+    def __init__(
+        self,
+        policy: RateLimitPolicy | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.policy = policy if policy is not None else RateLimitPolicy()
+        self._clock = clock
+        self._hits: dict[str, deque[float]] = {}
+        self._violations: dict[str, int] = {}
+
+    def check(self, client_ip: str) -> float | None:
+        """Record an attempt for client_ip; return Retry-After seconds when blocked."""
+        now = self._clock()
+        cutoff = now - self.policy.window_seconds
+        window = self._hits.setdefault(client_ip, deque())
+        while window and window[0] <= cutoff:
+            window.popleft()
+
+        if len(window) >= self.policy.max_requests:
+            violations = self._violations.get(client_ip, 0) + 1
+            self._violations[client_ip] = violations
+            delay = self.policy.base_backoff_seconds * (2 ** (violations - 1))
+            return min(delay, self.policy.max_backoff_seconds)
+
+        window.append(now)
+        self._violations.pop(client_ip, None)
+        return None
