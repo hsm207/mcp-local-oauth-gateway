@@ -73,8 +73,9 @@ def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -
         codec.decode(b"not-a-valid-fernet-token", source=tmp_path / "state.json")
 
 
-def test_write_snapshot_cleans_temp_file_on_write_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given os.replace fails, when writing a snapshot, then the temp file is cleaned up."""
+@pytest.mark.asyncio
+async def test_write_snapshot_cleans_temp_file_on_write_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given os.replace fails, when putting an entry, then the temp file is cleaned up."""
     store = PersistentEncryptedStore(state_path=tmp_path / "state.json", encryption_key=Fernet.generate_key())
 
     def boom(_src: str, _dst: Path) -> None:
@@ -82,7 +83,7 @@ def test_write_snapshot_cleans_temp_file_on_write_error(tmp_path: Path, monkeypa
 
     monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError, match="disk full"):
-        store._write_snapshot_sync({"c": {"k": {"value": {"v": 1}}}})
+        await store.put("k", {"v": 1})
 
     assert list(tmp_path.glob(".state.*.tmp")) == []
 
@@ -92,10 +93,9 @@ async def test_storage_empty_flush_and_delete_missing(tmp_path: Path) -> None:
     """Given a fresh store, when flushing or deleting missing keys, then it is a safe no-op."""
     store = PersistentEncryptedStore(state_path=tmp_path / "state.json", encryption_key=Fernet.generate_key())
     store.flush_sync()
+
     assert await store.get("nope", collection="empty") is None
     assert await store.delete("nope") is False
-    store._mark_flushed(0)
-    assert store._flushed_generation == 0
 
 
 def test_github_provider_accepts_explicit_jwt_signing_key(tmp_path: Path) -> None:
