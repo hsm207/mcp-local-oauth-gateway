@@ -7,8 +7,6 @@ public FastMCP/gateway endpoints (zero private FastMCP imports or attributes).
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 import io
 import logging
 import tomllib
@@ -27,7 +25,7 @@ from PIL import Image
 from local_mcp_gateway import cli
 from local_mcp_gateway.auth.github import HardenedGitHubProvider
 from local_mcp_gateway.auth.storage import FernetCodec, InMemoryStore, normalize_fernet_key
-from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app, create_gateway_server
+from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app, create_gateway_server
 from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, compress_image_bytes
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
 from tests.conftest import (
@@ -38,6 +36,7 @@ from tests.conftest import (
     make_upstream_mcp,
     open_client,
 )
+from tests.conftest import pkce_pair as _pkce_pair
 
 
 @pytest.fixture
@@ -49,16 +48,11 @@ def gateway_app(tmp_path: Path, provider: HardenedGitHubProvider) -> Any:
     )
     return create_gateway_app(
         config,
-        auth_provider=provider,
-        client_factories={"blender": lambda: Client(make_upstream_mcp())},
+        GatewayRuntimeOptions(
+            auth_provider=provider,
+            client_factories={"blender": lambda: Client(make_upstream_mcp())},
+        ),
     )
-
-
-def _pkce_pair() -> tuple[str, str]:
-    verifier = "tier1-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
-    digest = hashlib.sha256(verifier.encode("ascii")).digest()
-    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-    return verifier, challenge
 
 
 def _patch_github_http(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -251,7 +245,10 @@ async def test_rotated_refresh_token_survives_restart(tmp_path: Path, monkeypatc
 
     def _new_app() -> Any:
         cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=state_path)
-        return create_gateway_app(cfg, auth_provider=make_provider(tmp_path), client_factories={})
+        return create_gateway_app(
+            cfg,
+            GatewayRuntimeOptions(auth_provider=make_provider(tmp_path), client_factories={}),
+        )
 
     async with open_client(_new_app()) as client1:
         client_id, rt1 = await _register_and_login(client1)
@@ -285,8 +282,10 @@ async def test_non_owner_github_user_gets_403_and_owner_passes(tmp_path: Path) -
     config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
     app = create_gateway_app(
         config,
-        auth_provider=auth,
-        client_factories={"blender": lambda: Client(make_upstream_mcp())},
+        GatewayRuntimeOptions(
+            auth_provider=auth,
+            client_factories={"blender": lambda: Client(make_upstream_mcp())},
+        ),
     )
     payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
     headers_base = {"Accept": "application/json, text/event-stream"}

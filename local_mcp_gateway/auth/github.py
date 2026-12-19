@@ -88,8 +88,7 @@ class HardenedGitHubProvider(GitHubProvider):
         """Validate redirect URIs strictly via DcrPolicy and enforce max_clients LRU."""
         self._validate_redirect_uris(client_info)
         await super().register_client(client_info)
-        if client_info.client_id is not None:
-            await self._record_and_evict_client(client_info.client_id)
+        await self._record_and_evict_client(client_info.client_id)
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         client = await super().get_client(client_id)

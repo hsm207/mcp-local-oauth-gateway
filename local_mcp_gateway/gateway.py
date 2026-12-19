@@ -44,6 +44,7 @@ from local_mcp_gateway.supervisor import StdioServerConfig
 
 __all__ = [
     "GatewayConfig",
+    "GatewayRuntimeOptions",
     "create_gateway_app",
     "create_gateway_server",
     "make_stdio_client_factory",
@@ -69,38 +70,45 @@ class GatewayConfig:
     enable_media_compression: bool = True
 
 
+@dataclass(frozen=True, slots=True)
+class GatewayRuntimeOptions:
+    """Optional runtime wiring and transport options for ``create_gateway_app``."""
+
+    auth_provider: AuthProvider | None = None
+    client_factories: dict[str, ClientFactory] | None = None
+    stateless_http: bool = True
+    observability: ObservabilityRecorder | None = None
+    readiness_probes: dict[str, ReadinessProbe] | None = None
+    readiness_timeout_seconds: float = DEFAULT_READINESS_TIMEOUT_SECONDS
+
+
 def create_gateway_app(
     config: GatewayConfig,
-    *,
-    auth_provider: AuthProvider | None = None,
-    client_factories: dict[str, ClientFactory] | None = None,
-    stateless_http: bool = True,
-    observability: ObservabilityRecorder | None = None,
-    readiness_probes: dict[str, ReadinessProbe] | None = None,
-    readiness_timeout_seconds: float = DEFAULT_READINESS_TIMEOUT_SECONDS,
+    options: GatewayRuntimeOptions | None = None,
 ) -> Starlette:
     """Build the Starlette ASGI application serving /mcp, OAuth 2.1, /metrics, and /healthz."""
-    recorder = observability if observability is not None else ObservabilityRecorder()
-    factories = _resolve_factories(config, client_factories)
+    opts = options if options is not None else GatewayRuntimeOptions()
+    recorder = opts.observability if opts.observability is not None else ObservabilityRecorder()
+    factories = _resolve_factories(config, opts.client_factories)
     mcp = create_gateway_server(
         config,
-        auth_provider=auth_provider,
+        auth_provider=opts.auth_provider,
         client_factories=factories,
         observability=recorder,
     )
-    extra_middleware = _build_middleware(config, recorder, tuple(factories.keys()), auth_provider)
+    extra_middleware = _build_middleware(config, recorder, tuple(factories.keys()), opts.auth_provider)
     app = mcp.http_app(
         path="/mcp",
         transport="streamable-http",
-        stateless_http=stateless_http,
+        stateless_http=opts.stateless_http,
         middleware=extra_middleware,
     )
     probes = (
-        readiness_probes
-        if readiness_probes is not None
+        opts.readiness_probes
+        if opts.readiness_probes is not None
         else {name: _default_probe(factory) for name, factory in factories.items()}
     )
-    _register_operational_routes(app, recorder, probes, readiness_timeout_seconds)
+    _register_operational_routes(app, recorder, probes, opts.readiness_timeout_seconds)
     return app
 
 
