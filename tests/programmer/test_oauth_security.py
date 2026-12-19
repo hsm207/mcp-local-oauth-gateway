@@ -6,7 +6,6 @@ public FastMCP/gateway endpoints (zero private FastMCP imports or attributes).
 
 from __future__ import annotations
 
-import asyncio
 import io
 import logging
 import tomllib
@@ -38,8 +37,6 @@ from tests.conftest import (
     HTTP_TEMPORARY_REDIRECT,
     HTTP_UNAUTHORIZED,
     HTTP_UNPROCESSABLE,
-)
-from tests.conftest import (
     PUBLIC_URL,
     StaticTokenAuthProvider,
     make_owner_token,

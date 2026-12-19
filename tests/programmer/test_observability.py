@@ -12,7 +12,15 @@ import pytest
 from fastmcp import Client
 
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.observability import GatewayMetrics, JsonLogFormatter, ObservabilityRecorder
+from local_mcp_gateway.observability import (
+    GatewayMetrics,
+    JsonLogFormatter,
+    ObservabilityRecorder,
+    ObservedRouteOptions,
+    RequestObservabilityMiddleware,
+    build_healthz_response,
+    configure_json_logging,
+)
 from tests.conftest import (
     HTTP_FORBIDDEN,
     HTTP_OK,
@@ -209,6 +217,29 @@ async def test_healthz_returns_503_when_backend_probe_times_out(tmp_path: Path) 
     assert resp.json()["backends"]["blender"]["status"] == "error"
 
 
+async def _invoke_obs_mw(
+    scope: dict[str, Any],
+    receive: Any,
+    *,
+    options: ObservedRouteOptions | None = None,
+) -> list[dict[str, Any]]:
+    messages: list[dict[str, Any]] = []
+
+    async def _inner(_s: dict[str, Any], _r: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    async def _send(msg: dict[str, Any]) -> None:
+        messages.append(msg)
+
+    await RequestObservabilityMiddleware(_inner, recorder=ObservabilityRecorder(), options=options)(
+        scope,
+        receive,
+        _send,  # type: ignore[arg-type]
+    )
+    return messages
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -224,16 +255,6 @@ async def test_healthz_returns_503_when_backend_probe_times_out(tmp_path: Path) 
 @pytest.mark.asyncio
 async def test_observability_middleware_handles_malformed_or_unmatched_bodies(body: bytes) -> None:
     """Given malformed or unmatched JSON-RPC payloads, when POST /mcp runs, then middleware completes cleanly."""
-    from typing import Any
-
-    from local_mcp_gateway.observability import ObservedRouteOptions, RequestObservabilityMiddleware
-
-    recorder = ObservabilityRecorder()
-
-    async def _inner(_scope: dict[str, Any], _receive: Any, send: Any) -> None:
-        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
-        await send({"type": "http.response.body", "body": b"{}"})
-
     sent = False
 
     async def _receive() -> dict[str, Any]:
@@ -243,24 +264,17 @@ async def test_observability_middleware_handles_malformed_or_unmatched_bodies(bo
             return {"type": "http.request", "body": body, "more_body": False}
         return {"type": "http.disconnect"}
 
-    messages: list[dict[str, Any]] = []
-
-    async def _send(msg: dict[str, Any]) -> None:
-        messages.append(msg)
-
-    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": []}
-    mw = RequestObservabilityMiddleware(
-        _inner, recorder=recorder, options=ObservedRouteOptions(backend_names=("blender",))
+    messages = await _invoke_obs_mw(
+        {"type": "http", "method": "POST", "path": "/mcp", "headers": []},
+        _receive,
+        options=ObservedRouteOptions(backend_names=("blender",)),
     )
-    await mw(scope, _receive, _send)  # type: ignore[arg-type]
 
     assert messages[0]["status"] == HTTP_OK
 
 
 def test_configure_json_logging_is_idempotent() -> None:
     """Given logging is configured twice, when recording a spawn event, then no error occurs."""
-    from local_mcp_gateway.observability import configure_json_logging
-
     configure_json_logging()
     configure_json_logging()
     ObservabilityRecorder().record_subprocess_event("srv", "spawn", {"pid": 1})
@@ -269,10 +283,6 @@ def test_configure_json_logging_is_idempotent() -> None:
 @pytest.mark.asyncio
 async def test_observability_middleware_passes_through_non_http_scope() -> None:
     """Given a lifespan scope, when middleware runs, then it delegates directly to the inner app."""
-    from typing import Any
-
-    from local_mcp_gateway.observability import RequestObservabilityMiddleware
-
     seen: list[str] = []
 
     async def _inner(scope: dict[str, Any], _r: Any, _s: Any) -> None:
@@ -286,11 +296,7 @@ async def test_observability_middleware_passes_through_non_http_scope() -> None:
 @pytest.mark.asyncio
 async def test_healthz_returns_200_with_no_probes() -> None:
     """Given an empty probe map, when build_healthz_response runs, then 200 ok is returned."""
-    from local_mcp_gateway.observability import build_healthz_response
-
-    resp = await build_healthz_response({})
-
-    assert resp.status_code == HTTP_OK
+    assert (await build_healthz_response({})).status_code == HTTP_OK
 
 
 @pytest.mark.parametrize(
@@ -305,44 +311,18 @@ async def test_observability_middleware_propagates_or_generates_request_id(
     headers: list[tuple[bytes, bytes]], expected_len: int
 ) -> None:
     """Given headers with or without X-Request-ID, when calling /mcp, then response echoes expected ID length."""
-    from typing import Any
+    messages = await _invoke_obs_mw({"type": "http", "method": "GET", "path": "/mcp", "headers": headers}, None)
 
-    from local_mcp_gateway.observability import RequestObservabilityMiddleware
-
-    captured: list[dict[str, Any]] = []
-
-    async def _inner(_s: dict[str, Any], _r: Any, send: Any) -> None:
-        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
-
-    async def _send(msg: dict[str, Any]) -> None:
-        captured.append(msg)
-
-    scope = {"type": "http", "method": "GET", "path": "/mcp", "headers": headers}
-    await RequestObservabilityMiddleware(_inner, recorder=ObservabilityRecorder())(scope, None, _send)  # type: ignore[arg-type]
-    req_id = dict(captured[0]["headers"])[b"x-request-id"].decode("latin-1")
-
-    assert len(req_id) == expected_len
+    assert len(dict(messages[0]["headers"])[b"x-request-id"].decode("latin-1")) == expected_len
 
 
 @pytest.mark.asyncio
 async def test_observability_middleware_handles_http_disconnect_body() -> None:
     """Given an http.disconnect message, when POST /mcp reads body, then middleware handles it cleanly."""
-    from typing import Any
-
-    from local_mcp_gateway.observability import RequestObservabilityMiddleware
-
-    async def _inner(_s: dict[str, Any], _r: Any, send: Any) -> None:
-        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
 
     async def _disconnect() -> dict[str, Any]:
         return {"type": "http.disconnect"}
 
-    messages: list[dict[str, Any]] = []
-
-    async def _send(msg: dict[str, Any]) -> None:
-        messages.append(msg)
-
-    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": []}
-    await RequestObservabilityMiddleware(_inner, recorder=ObservabilityRecorder())(scope, _disconnect, _send)  # type: ignore[arg-type]
+    messages = await _invoke_obs_mw({"type": "http", "method": "POST", "path": "/mcp", "headers": []}, _disconnect)
 
     assert messages[0]["status"] == HTTP_OK

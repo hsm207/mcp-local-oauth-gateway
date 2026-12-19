@@ -47,12 +47,12 @@ def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float
         if proc.poll() is not None:
             raise AssertionError(f"Gateway subprocess exited early with code {proc.returncode}")
         try:
-            resp = httpx.get(f"{base_url}/healthz", timeout=6.0)
+            resp = httpx.get(f"{base_url}/healthz", timeout=8.0)
             if resp.status_code == HTTP_OK:
                 return
         except httpx.HTTPError:
             pass
-        time.sleep(0.25)
+        time.sleep(1.5)
     raise AssertionError("Timed out waiting for gateway /healthz to become ready")
 
 
@@ -84,8 +84,8 @@ def _running_gateway(port: int, cfg_path: Path, state_path: Path) -> Iterator[su
             str(state_path),
         ],
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         text=True,
     )
     try:
