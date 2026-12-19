@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import tempfile
@@ -254,7 +255,7 @@ class PersistentEncryptedStore(BaseStore):
                 handle.write(encrypted)
             os.replace(tmp_path, self.state_path)
         except Exception:
-            if os.path.exists(tmp_path):
+            with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp_path)
             raise
 

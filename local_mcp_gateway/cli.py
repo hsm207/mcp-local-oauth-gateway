@@ -12,7 +12,7 @@ from fastmcp.server.auth import AuthProvider
 
 from local_mcp_gateway.auth.github import HardenedGitHubProvider
 from local_mcp_gateway.defaults import DEFAULT_STATE_PATH
-from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app
+from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import ObservabilityRecorder, configure_json_logging
 from local_mcp_gateway.supervisor import StdioServerConfig, load_mcp_servers_config
 
@@ -31,7 +31,10 @@ def main(argv: list[str] | None = None) -> None:
     configure_json_logging()
     recorder = ObservabilityRecorder()
     auth_provider = build_auth_provider(args, config, on_dcr_event=recorder.record_dcr_event)
-    app = create_gateway_app(config, auth_provider=auth_provider, observability=recorder)
+    app = create_gateway_app(
+        config,
+        GatewayRuntimeOptions(auth_provider=auth_provider, observability=recorder),
+    )
     uvicorn.run(app, host=config.host, port=config.port)
 
 

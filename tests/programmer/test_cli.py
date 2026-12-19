@@ -57,7 +57,7 @@ def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch:
     monkeypatch.setenv("GITHUB_CLIENT_SECRET", "csec")
     captured: dict[str, Any] = {}
 
-    def fake_create_app(cfg: GatewayConfig, **kwargs: Any) -> object:
+    def fake_create_app(cfg: GatewayConfig, _options: Any = None) -> object:
         captured["config"] = cfg
         return object()
 
@@ -99,3 +99,14 @@ def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.Captu
         cli.main(["--public-url", PUBLIC_URL, "--host", "0.0.0.0", "--config", str(cfg_file), "--owner", "octocat"])
     assert exc.value.code == 2
     assert "loopback" in capsys.readouterr().err.lower()
+
+
+def test_cli_module_main_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given --help, running local_mcp_gateway.cli as __main__ invokes main and exits 0."""
+    import runpy
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["local-mcp-gateway", "--help"])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_module("local_mcp_gateway.cli", run_name="__main__")
+    assert exc.value.code == 0

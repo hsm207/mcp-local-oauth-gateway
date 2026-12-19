@@ -69,3 +69,12 @@ async def test_supervisor_max_restarts_and_shutdown_force_kill(monkeypatch: pyte
     sup.register_pid("stuck", 999)
     await sup.shutdown(timeout_seconds=0.01, poll_interval=0.005)
     assert sup._pids == {}
+
+    monkeypatch.setattr(supervisor, "_pid_alive", lambda _pid: False)
+    sup.register_pid("exited", 888)
+    await sup.shutdown(timeout_seconds=0.05, poll_interval=0.005)
+    assert sup._pids == {}
+
+    sup2 = SubprocessSupervisor([cfg])
+    sup2._stopping = True
+    assert await sup2.supervise("flaky", lambda _c: None) == 0  # type: ignore[arg-type]

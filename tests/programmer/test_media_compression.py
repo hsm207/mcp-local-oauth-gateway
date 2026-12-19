@@ -58,3 +58,15 @@ async def test_media_middleware_preserves_empty_and_uncompressible_results() -> 
         return SimpleNamespace(content=[img_block])
 
     assert (await middleware.on_call_tool(SimpleNamespace(), _same_next)).content == [img_block]
+
+    huge_block = ImageContent(
+        type="image", data=base64.b64encode(_noisy_png(400, 300)).decode("ascii"), mimeType="image/png"
+    )
+    text_block = SimpleNamespace(type="text", text="ok")
+
+    async def _mixed_next(_ctx: Any) -> Any:
+        return SimpleNamespace(content=[huge_block, huge_block, text_block])
+
+    mixed_res = await middleware.on_call_tool(SimpleNamespace(), _mixed_next)
+    assert mixed_res.content[0].mime_type == "image/jpeg"
+    assert mixed_res.content[2] is text_block

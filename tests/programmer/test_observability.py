@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastmcp import Client
 
-from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app
+from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import GatewayMetrics, JsonLogFormatter, ObservabilityRecorder
 from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, make_upstream_mcp, open_client
 
@@ -26,9 +26,11 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
     config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
     return create_gateway_app(
         config,
-        auth_provider=auth,
-        client_factories={"blender": lambda: Client(make_upstream_mcp())},
-        observability=recorder,
+        GatewayRuntimeOptions(
+            auth_provider=auth,
+            client_factories={"blender": lambda: Client(make_upstream_mcp())},
+            observability=recorder,
+        ),
     )
 
 
@@ -101,9 +103,7 @@ async def test_unauthenticated_request_logs_401_and_sets_request_id(
 
 
 @pytest.mark.asyncio
-async def test_non_owner_request_logs_403_without_secrets(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
+async def test_non_owner_request_logs_403_without_secrets(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     app = _make_observed_app(tmp_path, ObservabilityRecorder())
     with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
         async with open_client(app) as client:
@@ -157,8 +157,10 @@ async def test_healthz_liveness_and_readiness(tmp_path: Path) -> None:
     config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
     app_ok = create_gateway_app(
         config,
-        client_factories={"blender": lambda: Client(upstream)},
-        readiness_timeout_seconds=1.0,
+        GatewayRuntimeOptions(
+            client_factories={"blender": lambda: Client(upstream)},
+            readiness_timeout_seconds=1.0,
+        ),
     )
     async with open_client(app_ok) as client:
         resp = await client.get("/healthz")
@@ -170,9 +172,11 @@ async def test_healthz_liveness_and_readiness(tmp_path: Path) -> None:
 
     app_bad = create_gateway_app(
         config,
-        client_factories={"blender": lambda: Client(upstream)},
-        readiness_probes={"blender": failing_probe},
-        readiness_timeout_seconds=0.05,
+        GatewayRuntimeOptions(
+            client_factories={"blender": lambda: Client(upstream)},
+            readiness_probes={"blender": failing_probe},
+            readiness_timeout_seconds=0.05,
+        ),
     )
     async with open_client(app_bad) as client:
         resp = await client.get("/healthz")
@@ -228,7 +232,8 @@ async def test_observability_idempotent_non_http_and_empty_healthz() -> None:
     await RequestObservabilityMiddleware(_inner, recorder=recorder)({"type": "lifespan"}, None, None)  # type: ignore[arg-type]
     assert seen == ["lifespan"]
     assert (await build_healthz_response({})).status_code == 200
-    assert len(_extract_request_id({"headers": []})) == 32
+    assert len(_extract_request_id({"headers": [(b"accept", b"application/json")]})) == 32
+    assert _extract_request_id({"headers": [(b"x-request-id", b"req-1")]}) == "req-1"
 
     async def _disconnect() -> dict[str, Any]:
         return {"type": "http.disconnect"}

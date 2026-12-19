@@ -22,7 +22,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from local_mcp_gateway.gateway import GatewayConfig, create_gateway_app
+from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import ObservabilityRecorder
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
 from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, open_client
@@ -88,7 +88,10 @@ async def _open_gateway(
         media_threshold_bytes=THRESHOLD_BYTES,
     )
     auth = StaticTokenAuthProvider({"tier2-owner-token": make_owner_token("tier2-owner-token", login="octocat")})
-    app = create_gateway_app(config, auth_provider=auth, observability=recorder)
+    app = create_gateway_app(
+        config,
+        GatewayRuntimeOptions(auth_provider=auth, observability=recorder),
+    )
     async with open_client(app, timeout=60.0) as client:
         yield client
 
