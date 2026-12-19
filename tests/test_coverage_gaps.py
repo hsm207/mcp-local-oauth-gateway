@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -30,16 +31,15 @@ def test_fernet_key_loaded_from_env_var(tmp_path: Path, monkeypatch: pytest.Monk
     assert loaded == expected
 
 
-def test_fernet_key_created_and_reloaded_from_sibling_key_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_fernet_key_created_and_reloaded_from_sibling_key_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LOCAL_MCP_GATEWAY_KEY", raising=False)
     state_path = tmp_path / "state.json"
     key_path = state_path.with_suffix(".json.key")
 
     created = _derive_or_load_fernet_key(state_path)
     assert key_path.exists()
-    assert (key_path.stat().st_mode & 0o777) == 0o600
+    if sys.platform != "win32":
+        assert (key_path.stat().st_mode & 0o777) == 0o600
 
     reloaded = _derive_or_load_fernet_key(state_path)
     assert reloaded == created
@@ -52,16 +52,14 @@ def test_fernet_codec_decode_corrupt_blob_raises_runtime_error(tmp_path: Path) -
         codec.decode(b"not-a-valid-fernet-token", source=tmp_path / "state.json")
 
 
-def test_write_snapshot_cleans_temp_file_on_write_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_write_snapshot_cleans_temp_file_on_write_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     state_path = tmp_path / "state.json"
     store = PersistentEncryptedStore(state_path=state_path, encryption_key=Fernet.generate_key())
 
-    def boom(_fd: int, _data: bytes) -> int:
+    def boom(_src: str, _dst: Path) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(os, "write", boom)
+    monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError, match="disk full"):
         store._write_snapshot_sync({"c": {"k": {"value": {"v": 1}}}})
 
@@ -102,9 +100,7 @@ async def test_dcr_evict_callback_fires_when_exceeding_max_clients(tmp_path: Pat
     assert ("register", "c-2") in events
 
 
-def test_build_auth_provider_requires_github_env_vars(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_build_auth_provider_requires_github_env_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
     monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
     args = cli.build_parser().parse_args(
@@ -121,9 +117,7 @@ def test_build_auth_provider_requires_github_env_vars(
     assert isinstance(provider, HardenedGitHubProvider)
 
 
-def test_cli_main_builds_config_and_invokes_uvicorn(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg_file = tmp_path / "mcp.json"
     cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
     state_path = tmp_path / "state.json"

@@ -7,7 +7,7 @@ Enforces strict single-owner isolation on protected MCP endpoints (/mcp):
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -24,7 +24,7 @@ class OwnerOnlyMiddleware:
         *,
         allowed_owners: Iterable[str],
         protected_paths: tuple[str, ...] = ("/mcp",),
-        on_auth_failure: Any | None = None,
+        on_auth_failure: Callable[[int, str], None] | None = None,
     ) -> None:
         self.app = app
         self.policy = OwnerPolicy.from_iterable(allowed_owners)
