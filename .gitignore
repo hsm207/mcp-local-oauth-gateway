@@ -12,8 +12,11 @@ build/
 .coverage
 htmlcov/
 
-# Gateway runtime state
+# Gateway runtime state & local secrets
 .local-mcp-gateway/
+.env
+.env.*
+!.env.example
 
 # Backup bundles
 *.bundle
