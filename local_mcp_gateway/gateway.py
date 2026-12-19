@@ -90,15 +90,16 @@ def create_gateway_app(
     opts = options if options is not None else GatewayRuntimeOptions()
     recorder = opts.observability if opts.observability is not None else ObservabilityRecorder()
     factories = _resolve_factories(config, opts.client_factories)
-    mcp = create_gateway_server(
-        config,
-        GatewayRuntimeOptions(
-            auth_provider=opts.auth_provider,
-            client_factories=factories,
-            observability=recorder,
-        ),
+    resolved_opts = GatewayRuntimeOptions(
+        auth_provider=opts.auth_provider,
+        client_factories=factories,
+        stateless_http=opts.stateless_http,
+        observability=recorder,
+        readiness_probes=opts.readiness_probes,
+        readiness_timeout_seconds=opts.readiness_timeout_seconds,
     )
-    extra_middleware = _build_middleware(config, recorder, tuple(factories.keys()), opts.auth_provider)
+    mcp = create_gateway_server(config, resolved_opts)
+    extra_middleware = _build_middleware(config, tuple(factories.keys()), resolved_opts)
     app = mcp.http_app(
         path="/mcp",
         transport="streamable-http",
@@ -110,7 +111,7 @@ def create_gateway_app(
         if opts.readiness_probes is not None
         else {name: _default_probe(factory) for name, factory in factories.items()}
     )
-    _register_operational_routes(app, recorder, probes, opts.readiness_timeout_seconds)
+    _register_operational_routes(app, probes, resolved_opts)
     return app
 
 
@@ -159,10 +160,11 @@ def _resolve_factories(
 
 def _build_middleware(
     config: GatewayConfig,
-    recorder: ObservabilityRecorder,
     backend_names: tuple[str, ...],
-    auth_provider: AuthProvider | None,
+    opts: GatewayRuntimeOptions,
 ) -> list[ASGIMiddleware]:
+    recorder = opts.observability
+    assert recorder is not None
     middleware: list[ASGIMiddleware] = [
         ASGIMiddleware(
             RequestObservabilityMiddleware,
@@ -171,7 +173,7 @@ def _build_middleware(
             observed_paths=("/mcp",),
         )
     ]
-    if auth_provider is not None or config.allowed_owners:
+    if opts.auth_provider is not None or config.allowed_owners:
         middleware.append(
             ASGIMiddleware(
                 OwnerOnlyMiddleware,
@@ -180,7 +182,7 @@ def _build_middleware(
                 on_auth_failure=recorder.record_auth_failure,
             )
         )
-    if auth_provider is not None:
+    if opts.auth_provider is not None:
         middleware.append(
             ASGIMiddleware(
                 RegisterRateLimitMiddleware,
@@ -198,15 +200,17 @@ def _build_middleware(
 
 def _register_operational_routes(
     app: Starlette,
-    recorder: ObservabilityRecorder,
     probes: dict[str, ReadinessProbe],
-    timeout_seconds: float,
+    opts: GatewayRuntimeOptions,
 ) -> None:
+    recorder = opts.observability
+    assert recorder is not None
+
     async def _metrics_endpoint(_request: Request) -> Response:
         return build_metrics_response(recorder.metrics)
 
     async def _healthz_endpoint(_request: Request) -> Response:
-        return await build_healthz_response(probes, timeout_seconds=timeout_seconds)
+        return await build_healthz_response(probes, timeout_seconds=opts.readiness_timeout_seconds)
 
     app.routes.insert(0, Route("/metrics", endpoint=_metrics_endpoint, methods=["GET"]))
     app.routes.insert(0, Route("/healthz", endpoint=_healthz_endpoint, methods=["GET"]))
