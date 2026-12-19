@@ -15,6 +15,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -26,6 +27,7 @@ from local_mcp_gateway.defaults import DEFAULT_READINESS_TIMEOUT_SECONDS
 __all__ = [
     "GatewayMetrics",
     "JsonLogFormatter",
+    "McpRequestEvent",
     "ObservabilityRecorder",
     "RequestObservabilityMiddleware",
     "build_healthz_response",
@@ -33,6 +35,19 @@ __all__ = [
     "configure_json_logging",
     "current_request_id",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class McpRequestEvent:
+    """Immutable telemetry record for a single observed HTTP/MCP request."""
+
+    route: str
+    method: str | None
+    tool: str | None
+    backend: str | None
+    status: int
+    duration_ms: float
+
 
 logger = logging.getLogger("local_mcp_gateway.observability")
 
@@ -139,28 +154,19 @@ class ObservabilityRecorder:
     def __init__(self, metrics: GatewayMetrics | None = None) -> None:
         self.metrics = metrics if metrics is not None else GatewayMetrics()
 
-    def record_mcp_request(
-        self,
-        *,
-        route: str,
-        method: str | None,
-        tool: str | None,
-        backend: str | None,
-        status: int,
-        duration_ms: float,
-    ) -> None:
-        self.metrics.inc_request(route, status)
-        if tool:
-            self.metrics.inc_tool_call(backend or "unknown", tool)
+    def record_mcp_request(self, event: McpRequestEvent) -> None:
+        self.metrics.inc_request(event.route, event.status)
+        if event.tool:
+            self.metrics.inc_tool_call(event.backend or "unknown", event.tool)
         self._log(
             logging.INFO,
             "mcp_request",
-            route=route,
-            method=method,
-            tool=tool,
-            backend=backend,
-            status=status,
-            duration_ms=round(duration_ms, 2),
+            route=event.route,
+            method=event.method,
+            tool=event.tool,
+            backend=event.backend,
+            status=event.status,
+            duration_ms=round(event.duration_ms, 2),
         )
 
     def record_auth_failure(self, status: int, reason: str) -> None:
@@ -238,12 +244,14 @@ class RequestObservabilityMiddleware:
         finally:
             if self._is_observed(path):
                 self.recorder.record_mcp_request(
-                    route=path,
-                    method=rpc_method,
-                    tool=tool,
-                    backend=backend,
-                    status=status_code,
-                    duration_ms=(time.perf_counter() - start) * 1000.0,
+                    McpRequestEvent(
+                        route=path,
+                        method=rpc_method,
+                        tool=tool,
+                        backend=backend,
+                        status=status_code,
+                        duration_ms=(time.perf_counter() - start) * 1000.0,
+                    )
                 )
             current_request_id.reset(token)
 
