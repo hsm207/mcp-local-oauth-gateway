@@ -1,0 +1,101 @@
+"""Programmer tests for CLI configuration, auth provider registry, and loopback enforcement."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from local_mcp_gateway import cli
+from local_mcp_gateway.auth.github import HardenedGitHubProvider
+from local_mcp_gateway.gateway import GatewayConfig
+from tests.conftest import PUBLIC_URL
+
+
+def test_build_auth_provider_requires_github_env_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
+    args = cli.build_parser().parse_args(
+        ["--public-url", PUBLIC_URL, "--config", str(tmp_path / "mcp.json"), "--owner", "octocat"]
+    )
+    cfg = GatewayConfig(public_url=PUBLIC_URL, state_path=tmp_path / "state.json")
+
+    with pytest.raises(SystemExit, match="GITHUB_CLIENT_ID"):
+        cli.build_auth_provider(args, cfg)
+
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "csec")
+    assert isinstance(cli.build_auth_provider(args, cfg), HardenedGitHubProvider)
+
+
+def test_cli_validation_errors(tmp_path: Path) -> None:
+    """Given non-loopback host or unknown auth mode, when CLI builds config/provider, then it rejects."""
+    args = argparse.Namespace(
+        public_url=PUBLIC_URL,
+        host="0.0.0.0",
+        port=9191,
+        owner=["octocat"],
+        state_path=tmp_path / "state.json",
+        media_threshold_kb=250,
+        auth="unknown",
+    )
+    with pytest.raises(ValueError, match="loopback"):
+        cli.build_gateway_config(args, [])
+
+    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=("octocat",))
+    with pytest.raises(SystemExit, match="Unsupported auth mode"):
+        cli.build_auth_provider(args, cfg)
+
+
+def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg_file = tmp_path / "mcp.json"
+    cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "csec")
+    captured: dict[str, Any] = {}
+
+    def fake_create_app(cfg: GatewayConfig, **kwargs: Any) -> object:
+        captured["config"] = cfg
+        return object()
+
+    def fake_uvicorn_run(app: Any, *, host: str, port: int) -> None:
+        captured["host"], captured["port"] = host, port
+
+    monkeypatch.setattr(cli, "create_gateway_app", fake_create_app)
+    monkeypatch.setattr(cli.uvicorn, "run", fake_uvicorn_run)
+    cli.main(
+        [
+            "--public-url",
+            f"{PUBLIC_URL}/",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "9292",
+            "--config",
+            str(cfg_file),
+            "--owner",
+            "octocat",
+            "--state-path",
+            str(tmp_path / "state.json"),
+            "--media-threshold-kb",
+            "300",
+        ]
+    )
+
+    cfg: GatewayConfig = captured["config"]
+    assert cfg.public_url == PUBLIC_URL
+    assert cfg.allowed_owners == ("octocat",)
+    assert cfg.media_threshold_bytes == 300 * 1024
+    assert (captured["host"], captured["port"]) == ("127.0.0.1", 9292)
+
+
+def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cfg_file = tmp_path / "mcp.json"
+    cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--public-url", PUBLIC_URL, "--host", "0.0.0.0", "--config", str(cfg_file), "--owner", "octocat"])
+    assert exc.value.code == 2
+    assert "loopback" in capsys.readouterr().err.lower()

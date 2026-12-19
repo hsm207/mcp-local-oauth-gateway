@@ -28,7 +28,7 @@ def _top_level_imports(py_file: Path) -> set[str]:
 
 
 def test_core_modules_have_no_framework_dependencies() -> None:
-    pkg_dir = Path(__file__).resolve().parent.parent / "local_mcp_gateway"
+    pkg_dir = Path(__file__).resolve().parents[2] / "local_mcp_gateway"
     for filename in ("core.py", "supervisor.py"):
         imports = _top_level_imports(pkg_dir / filename)
         assert imports.isdisjoint(FORBIDDEN_FRAMEWORK_IMPORTS), (
@@ -105,3 +105,9 @@ def test_dcr_policy_rejects_invalid_port_range() -> None:
 def test_redirect_uri_rule_rejects_empty_fields_and_partial_ports(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         RedirectUriRule(**kwargs)  # type: ignore[arg-type]
+
+
+def test_dcr_touch_client_unknown_id_returns_copy() -> None:
+    """Given an unknown client ID, when touch_client runs, then order is unchanged."""
+    policy = DcrPolicy(allowed_rules=(RedirectUriRule("http", "localhost", 1, 65535),))
+    assert policy.touch_client(["a", "b"], "missing") == ["a", "b"]

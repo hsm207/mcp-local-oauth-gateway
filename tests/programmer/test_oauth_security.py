@@ -366,7 +366,7 @@ def test_cli_fails_fast_for_unsupported_auth_mode(auth_mode: str, capsys: pytest
 
 
 def test_pyproject_drops_pyjwt_and_keeps_httpx_dev_only() -> None:
-    pyproject_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
     data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
     deps = " ".join(data["project"]["dependencies"]).lower()
     dev_deps = " ".join(data["project"]["optional-dependencies"]["dev"]).lower()

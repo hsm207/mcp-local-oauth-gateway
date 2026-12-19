@@ -59,3 +59,10 @@ async def test_register_rate_limit_middleware_returns_429_with_retry_after() -> 
     assert second.headers["Retry-After"] == "3"
     assert events == [("203.0.113.9", 3)]
     assert ignored.status_code == 404
+
+
+def test_extract_client_ip_defaults_to_unknown() -> None:
+    """Given no forwarded header and no client tuple, then client IP defaults to unknown."""
+    from local_mcp_gateway.middleware.rate_limit import _extract_client_ip
+
+    assert _extract_client_ip({"headers": []}) == "unknown"
