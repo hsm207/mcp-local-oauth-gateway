@@ -44,6 +44,21 @@ def test_build_auth_provider_returns_github_provider_when_env_set(
     assert isinstance(provider, HardenedGitHubProvider)
 
 
+def _capture_uvicorn_launch(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    captured: dict[str, Any] = {}
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "csec")
+    monkeypatch.setattr(cli, "create_gateway_app", lambda cfg, _opts=None: captured.setdefault("config", cfg))
+    monkeypatch.setattr(cli.uvicorn, "run", lambda _app, *, host, port: captured.update(host=host, port=port))
+    return captured
+
+
+def _write_empty_mcp_config(tmp_path: Path) -> Path:
+    cfg_file = tmp_path / "mcp.json"
+    cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    return cfg_file
+
+
 def test_build_gateway_config_rejects_non_loopback_host(tmp_path: Path) -> None:
     """Given a non-loopback host, when build_gateway_config runs, then ValueError is raised."""
     args = argparse.Namespace(
@@ -51,7 +66,7 @@ def test_build_gateway_config_rejects_non_loopback_host(tmp_path: Path) -> None:
         host="0.0.0.0",
         port=9191,
         owner=["octocat"],
-        state_path=tmp_path / "state.json",
+        state_path=tmp_path / "s.json",
         media_threshold_kb=250,
     )
 
@@ -70,21 +85,9 @@ def test_build_auth_provider_rejects_unsupported_auth_mode(tmp_path: Path) -> No
 
 def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Given valid CLI arguments, when main runs, then GatewayConfig is built and uvicorn starts."""
-    cfg_file = tmp_path / "mcp.json"
-    cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
-    monkeypatch.setenv("GITHUB_CLIENT_ID", "cid")
-    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "csec")
-    captured: dict[str, Any] = {}
+    cfg_file = _write_empty_mcp_config(tmp_path)
+    captured = _capture_uvicorn_launch(monkeypatch)
 
-    def fake_create_app(cfg: GatewayConfig, _options: Any = None) -> object:
-        captured["config"] = cfg
-        return object()
-
-    def fake_uvicorn_run(app: Any, *, host: str, port: int) -> None:
-        captured["host"], captured["port"] = host, port
-
-    monkeypatch.setattr(cli, "create_gateway_app", fake_create_app)
-    monkeypatch.setattr(cli.uvicorn, "run", fake_uvicorn_run)
     cli.main(
         [
             "--public-url",
@@ -98,17 +101,18 @@ def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch:
             "--owner",
             "octocat",
             "--state-path",
-            str(tmp_path / "state.json"),
+            str(tmp_path / "s.json"),
             "--media-threshold-kb",
             "300",
         ]
     )
 
-    cfg: GatewayConfig = captured["config"]
-    assert cfg.public_url == PUBLIC_URL
-    assert cfg.allowed_owners == ("octocat",)
-    assert cfg.media_threshold_bytes == 300 * 1024
-    assert (captured["host"], captured["port"]) == ("127.0.0.1", 9292)
+    assert (captured["config"].public_url, captured["config"].allowed_owners) == (PUBLIC_URL, ("octocat",))
+    assert (captured["config"].media_threshold_bytes, captured["host"], captured["port"]) == (
+        300 * 1024,
+        "127.0.0.1",
+        9292,
+    )
 
 
 def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

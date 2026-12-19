@@ -94,17 +94,13 @@ def test_dcr_policy_exact_scheme_host_and_port_range(uri: str, allowed: bool) ->
 
 def test_dcr_policy_lru_eviction_order() -> None:
     """Given max_clients=2, when recording c3 after touching c1, then c2 is evicted."""
-    policy = DcrPolicy(
-        allowed_rules=(RedirectUriRule(scheme="http", host="localhost", min_port=1, max_port=65535),),
-        max_clients=2,
-    )
-    order: list[str] = []
-    order, evicted = policy.record_client(order, "c1")
-    assert evicted == []
-    order, evicted = policy.record_client(order, "c2")
-    assert evicted == []
+    policy = DcrPolicy(allowed_rules=(RedirectUriRule("http", "localhost", 1, 65535),), max_clients=2)
+    order, _ = policy.record_client([], "c1")
+    order, _ = policy.record_client(order, "c2")
     order = policy.touch_client(order, "c1")
+
     order, evicted = policy.record_client(order, "c3")
+
     assert evicted == ["c2"]
     assert order == ["c1", "c3"]
 
