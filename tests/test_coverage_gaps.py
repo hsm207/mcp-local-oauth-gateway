@@ -14,11 +14,11 @@ from mcp.server.auth.provider import RegistrationError
 from mcp.shared.auth import OAuthClientInformationFull
 
 from local_mcp_gateway import cli
-from local_mcp_gateway.auth.github import (
+from local_mcp_gateway.auth.github import HardenedGitHubProvider
+from local_mcp_gateway.auth.storage import (
     FernetCodec,
-    HardenedGitHubProvider,
     PersistentEncryptedStore,
-    _derive_or_load_fernet_key,
+    derive_or_load_fernet_key,
 )
 from local_mcp_gateway.gateway import GatewayConfig
 from tests.conftest import PUBLIC_URL, make_provider
@@ -27,7 +27,7 @@ from tests.conftest import PUBLIC_URL, make_provider
 def test_fernet_key_loaded_from_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     expected = Fernet.generate_key()
     monkeypatch.setenv("LOCAL_MCP_GATEWAY_KEY", expected.decode("ascii"))
-    loaded = _derive_or_load_fernet_key(tmp_path / "state.json")
+    loaded = derive_or_load_fernet_key(tmp_path / "state.json")
     assert loaded == expected
 
 
@@ -36,12 +36,12 @@ def test_fernet_key_created_and_reloaded_from_sibling_key_file(tmp_path: Path, m
     state_path = tmp_path / "state.json"
     key_path = state_path.with_suffix(".json.key")
 
-    created = _derive_or_load_fernet_key(state_path)
+    created = derive_or_load_fernet_key(state_path)
     assert key_path.exists()
     if sys.platform != "win32":
         assert (key_path.stat().st_mode & 0o777) == 0o600
 
-    reloaded = _derive_or_load_fernet_key(state_path)
+    reloaded = derive_or_load_fernet_key(state_path)
     assert reloaded == created
 
 
