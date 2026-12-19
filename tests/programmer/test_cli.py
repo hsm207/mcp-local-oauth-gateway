@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +52,6 @@ def _capture_uvicorn_launch(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return captured
 
 
-def _write_empty_mcp_config(tmp_path: Path) -> Path:
-    cfg_file = tmp_path / "mcp.json"
-    cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
-    return cfg_file
-
-
 def test_build_gateway_config_rejects_non_loopback_host(tmp_path: Path) -> None:
     """Given a non-loopback host, when build_gateway_config runs, then ValueError is raised."""
     args = argparse.Namespace(
@@ -85,7 +78,8 @@ def test_build_auth_provider_rejects_unsupported_auth_mode(tmp_path: Path) -> No
 
 def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Given valid CLI arguments, when main runs, then GatewayConfig is built and uvicorn starts."""
-    cfg_file = _write_empty_mcp_config(tmp_path)
+    cfg_file = tmp_path / "mcp.json"
+    cfg_file.write_text('{"mcpServers":{}}', encoding="utf-8")
     captured = _capture_uvicorn_launch(monkeypatch)
 
     cli.main(
@@ -118,7 +112,7 @@ def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch:
 def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Given a non-loopback --host flag, when main runs, then CLI exits with usage code 2."""
     cfg_file = tmp_path / "mcp.json"
-    cfg_file.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    cfg_file.write_text('{"mcpServers":{}}', encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         cli.main(["--public-url", PUBLIC_URL, "--host", "0.0.0.0", "--config", str(cfg_file), "--owner", "octocat"])
     assert exc.value.code == CLI_USAGE_EXIT_CODE

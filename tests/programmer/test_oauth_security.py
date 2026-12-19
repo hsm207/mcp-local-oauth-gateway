@@ -397,6 +397,10 @@ def test_cli_fails_fast_for_unsupported_auth_mode(auth_mode: str, capsys: pytest
     assert "invalid choice" in capsys.readouterr().err
 
 
+async def _record_sleep(sleeps: list[float], delay: float) -> None:
+    sleeps.append(delay)
+
+
 def test_pyproject_drops_pyjwt_and_keeps_httpx_dev_only() -> None:
     """Given pyproject.toml, when inspecting dependencies, then pyjwt is absent and httpx is dev-only."""
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
@@ -446,10 +450,7 @@ async def test_supervisor_restarts_with_bounded_exponential_backoff() -> None:
     async def fake_spawn(_cfg: StdioServerConfig) -> Any:
         return FakeProc(next(pids), 1)
 
-    async def fake_sleep(delay: float) -> None:
-        sleeps.append(delay)
-
-    restarts = await supervisor.supervise("demo", fake_spawn, sleep_fn=fake_sleep)
+    restarts = await supervisor.supervise("demo", fake_spawn, sleep_fn=lambda d: _record_sleep(sleeps, d))
 
     assert restarts == 2
     assert sleeps == [0.1, 0.2]

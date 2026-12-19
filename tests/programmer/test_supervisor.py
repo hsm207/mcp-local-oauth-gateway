@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
@@ -44,10 +45,7 @@ async def test_supervisor_stops_restarting_at_max_restarts() -> None:
     async def _spawn(_cfg: StdioServerConfig) -> Any:
         return _FakeProc()
 
-    async def _noop_sleep(_delay: float) -> None:
-        return None
-
-    assert await sup.supervise("flaky", _spawn, sleep_fn=_noop_sleep) == 1
+    assert await sup.supervise("flaky", _spawn, sleep_fn=lambda _d: asyncio.sleep(0)) == 1
 
 
 @pytest.mark.asyncio

@@ -115,10 +115,10 @@ def test_github_provider_accepts_explicit_jwt_signing_key(tmp_path: Path) -> Non
 @pytest.mark.asyncio
 async def test_register_client_rejects_empty_redirect_uris(tmp_path: Path) -> None:
     """Given empty redirect_uris, when registering a client, then RegistrationError is raised."""
-    provider = make_provider(tmp_path)
-    info = OAuthClientInformationFull(client_id="empty-uris", redirect_uris=[])
     with pytest.raises(RegistrationError):
-        await provider.register_client(info)
+        await make_provider(tmp_path).register_client(
+            OAuthClientInformationFull(client_id="empty-uris", redirect_uris=[])
+        )
 
 
 @pytest.mark.asyncio
