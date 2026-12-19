@@ -178,3 +178,59 @@ async def test_healthz_liveness_and_readiness(tmp_path: Path) -> None:
         resp = await client.get("/healthz")
         assert resp.status_code == 503
         assert resp.json()["backends"]["blender"]["status"] == "error"
+
+
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        (b"", (None, None, None)),
+        (b"{bad-json", (None, None, None)),
+        (b"[]", (None, None, None)),
+        (json.dumps({"method": 123}).encode(), (None, None, None)),
+        (json.dumps({"method": "tools/list"}).encode(), ("tools/list", None, None)),
+        (json.dumps({"method": "tools/call", "params": {"name": 42}}).encode(), ("tools/call", None, None)),
+        (
+            json.dumps({"method": "tools/call", "params": {"name": "other_tool"}}).encode(),
+            ("tools/call", "other_tool", None),
+        ),
+    ],
+)
+def test_infer_backend_and_tool_edge_cases(body: bytes, expected: tuple[str | None, str | None, str | None]) -> None:
+    """Given malformed or unmatched JSON-RPC payloads, then backend inference returns safe defaults."""
+    from local_mcp_gateway.observability import _infer_backend_and_tool
+
+    assert _infer_backend_and_tool(body, ("blender",)) == expected
+
+
+@pytest.mark.asyncio
+async def test_observability_idempotent_non_http_and_empty_healthz() -> None:
+    """Given repeated logging setup, non-http scope, and empty probes, observability handles them cleanly."""
+    from typing import Any
+
+    from local_mcp_gateway.observability import (
+        RequestObservabilityMiddleware,
+        _extract_request_id,
+        _read_request_body,
+        build_healthz_response,
+        configure_json_logging,
+    )
+
+    configure_json_logging()
+    configure_json_logging()
+    recorder = ObservabilityRecorder()
+    recorder.record_subprocess_event("srv", "spawn", {"pid": 1})
+
+    seen: list[str] = []
+
+    async def _inner(scope: dict[str, Any], _r: Any, _s: Any) -> None:
+        seen.append(scope["type"])
+
+    await RequestObservabilityMiddleware(_inner, recorder=recorder)({"type": "lifespan"}, None, None)  # type: ignore[arg-type]
+    assert seen == ["lifespan"]
+    assert (await build_healthz_response({})).status_code == 200
+    assert len(_extract_request_id({"headers": []})) == 32
+
+    async def _disconnect() -> dict[str, Any]:
+        return {"type": "http.disconnect"}
+
+    assert await _read_request_body(_disconnect) == b""

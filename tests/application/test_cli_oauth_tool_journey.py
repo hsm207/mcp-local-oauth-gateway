@@ -23,7 +23,7 @@ from cryptography.fernet import Fernet
 from tests.conftest import parse_mcp_response as _parse_mcp_body
 from tests.conftest import pkce_pair as _pkce_pair
 
-LAUNCHER = Path(__file__).resolve().parent / "fixtures" / "fake_github_launcher.py"
+LAUNCHER = Path(__file__).resolve().parents[1] / "fixtures" / "fake_github_launcher.py"
 
 
 def _free_port() -> int:
@@ -70,7 +70,7 @@ def test_real_cli_subprocess_oauth_pkce_and_tool_call(tmp_path: Path) -> None:
         "GITHUB_CLIENT_ID": "e2e-cid",
         "GITHUB_CLIENT_SECRET": "e2e-csec",
         "LOCAL_MCP_GATEWAY_KEY": Fernet.generate_key().decode("ascii"),
-        "PYTHONPATH": str(Path(__file__).resolve().parent.parent),
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
     }
 
     proc = subprocess.Popen(
