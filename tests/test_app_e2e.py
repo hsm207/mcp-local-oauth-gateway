@@ -7,8 +7,6 @@ the full OAuth 2.1 + PKCE dance over real HTTP, and executes a real tool call.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import os
 import shutil
@@ -17,11 +15,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from cryptography.fernet import Fernet
+
+from tests.conftest import parse_mcp_response as _parse_mcp_body
+from tests.conftest import pkce_pair as _pkce_pair
 
 LAUNCHER = Path(__file__).resolve().parent / "fixtures" / "fake_github_launcher.py"
 
@@ -30,20 +30,6 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
-
-
-def _pkce_pair() -> tuple[str, str]:
-    verifier = "e2e-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-    return verifier, challenge
-
-
-def _parse_mcp_body(resp: httpx.Response) -> dict[str, Any]:
-    if "text/event-stream" in resp.headers.get("content-type", ""):
-        for line in resp.text.splitlines():
-            if line.startswith("data: "):
-                return json.loads(line[6:])
-    return resp.json()
 
 
 def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float = 30.0) -> None:
