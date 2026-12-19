@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+staged_py=$(git diff --cached --name-only --diff-filter=ACM -- '*.py')
+if [ -z "$staged_py" ]; then
+    exit 0
+fi
+
+# Format staged Python files with Ruff and re-stage them.
+echo "$staged_py" | xargs uv run --no-sync ruff format
+echo "$staged_py" | xargs git add
