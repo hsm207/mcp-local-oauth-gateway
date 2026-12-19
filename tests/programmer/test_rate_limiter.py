@@ -58,8 +58,20 @@ async def test_register_rate_limit_middleware_returns_429_with_retry_after() -> 
     assert ignored.status_code == HTTP_NOT_FOUND
 
 
-def test_extract_client_ip_defaults_to_unknown() -> None:
-    """Given no forwarded header and no client tuple, then client IP defaults to unknown."""
-    from local_mcp_gateway.middleware.rate_limit import _extract_client_ip
+@pytest.mark.asyncio
+async def test_rate_limit_middleware_defaults_client_ip_to_unknown() -> None:
+    """Given no forwarded header and no client tuple, when rate-limited, then callback receives unknown."""
+    seen: list[str] = []
 
-    assert _extract_client_ip({"headers": []}) == "unknown"
+    async def _ok(_scope: object, _r: object, send: object) -> None:
+        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})  # type: ignore[operator]
+
+    async def _noop_send(_m: object) -> None:
+        return None
+
+    mw = RegisterRateLimitMiddleware(
+        _ok, limiter=RateLimiter(RateLimitPolicy(max_requests=0)), on_rate_limited=lambda ip, _r: seen.append(ip)
+    )
+    await mw({"type": "http", "method": "POST", "path": "/register", "headers": []}, None, _noop_send)  # type: ignore[arg-type]
+
+    assert seen == ["unknown"]

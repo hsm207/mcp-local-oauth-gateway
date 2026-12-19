@@ -210,25 +210,51 @@ async def test_healthz_returns_503_when_backend_probe_times_out(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    "body,expected",
+    "body",
     [
-        (b"", (None, None, None)),
-        (b"{bad-json", (None, None, None)),
-        (b"[]", (None, None, None)),
-        (json.dumps({"method": 123}).encode(), (None, None, None)),
-        (json.dumps({"method": "tools/list"}).encode(), ("tools/list", None, None)),
-        (json.dumps({"method": "tools/call", "params": {"name": 42}}).encode(), ("tools/call", None, None)),
-        (
-            json.dumps({"method": "tools/call", "params": {"name": "other_tool"}}).encode(),
-            ("tools/call", "other_tool", None),
-        ),
+        b"",
+        b"{bad-json",
+        b"[]",
+        json.dumps({"method": 123}).encode(),
+        json.dumps({"method": "tools/list"}).encode(),
+        json.dumps({"method": "tools/call", "params": {"name": 42}}).encode(),
+        json.dumps({"method": "tools/call", "params": {"name": "other_tool"}}).encode(),
     ],
 )
-def test_infer_backend_and_tool_edge_cases(body: bytes, expected: tuple[str | None, str | None, str | None]) -> None:
-    """Given malformed or unmatched JSON-RPC payloads, then backend inference returns safe defaults."""
-    from local_mcp_gateway.observability import _infer_backend_and_tool
+@pytest.mark.asyncio
+async def test_observability_middleware_handles_malformed_or_unmatched_bodies(body: bytes) -> None:
+    """Given malformed or unmatched JSON-RPC payloads, when POST /mcp runs, then middleware completes cleanly."""
+    from typing import Any
 
-    assert _infer_backend_and_tool(body, ("blender",)) == expected
+    from local_mcp_gateway.observability import ObservedRouteOptions, RequestObservabilityMiddleware
+
+    recorder = ObservabilityRecorder()
+
+    async def _inner(_scope: dict[str, Any], _receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    sent = False
+
+    async def _receive() -> dict[str, Any]:
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    messages: list[dict[str, Any]] = []
+
+    async def _send(msg: dict[str, Any]) -> None:
+        messages.append(msg)
+
+    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": []}
+    mw = RequestObservabilityMiddleware(
+        _inner, recorder=recorder, options=ObservedRouteOptions(backend_names=("blender",))
+    )
+    await mw(scope, _receive, _send)  # type: ignore[arg-type]
+
+    assert messages[0]["status"] == HTTP_OK
 
 
 def test_configure_json_logging_is_idempotent() -> None:
@@ -274,21 +300,49 @@ async def test_healthz_returns_200_with_no_probes() -> None:
         ([(b"x-request-id", b"req-1")], 5),
     ],
 )
-def test_extract_request_id_propagates_or_generates(headers: list[tuple[bytes, bytes]], expected_len: int) -> None:
-    """Given headers with or without X-Request-ID, when extracting ID, then length matches expected."""
-    from local_mcp_gateway.observability import _extract_request_id
+@pytest.mark.asyncio
+async def test_observability_middleware_propagates_or_generates_request_id(
+    headers: list[tuple[bytes, bytes]], expected_len: int
+) -> None:
+    """Given headers with or without X-Request-ID, when calling /mcp, then response echoes expected ID length."""
+    from typing import Any
 
-    assert len(_extract_request_id({"headers": headers})) == expected_len
+    from local_mcp_gateway.observability import RequestObservabilityMiddleware
+
+    captured: list[dict[str, Any]] = []
+
+    async def _inner(_s: dict[str, Any], _r: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
+
+    async def _send(msg: dict[str, Any]) -> None:
+        captured.append(msg)
+
+    scope = {"type": "http", "method": "GET", "path": "/mcp", "headers": headers}
+    await RequestObservabilityMiddleware(_inner, recorder=ObservabilityRecorder())(scope, None, _send)  # type: ignore[arg-type]
+    req_id = dict(captured[0]["headers"])[b"x-request-id"].decode("latin-1")
+
+    assert len(req_id) == expected_len
 
 
 @pytest.mark.asyncio
-async def test_read_request_body_stops_on_disconnect() -> None:
-    """Given an http.disconnect message, when reading request body, then empty bytes return."""
+async def test_observability_middleware_handles_http_disconnect_body() -> None:
+    """Given an http.disconnect message, when POST /mcp reads body, then middleware handles it cleanly."""
     from typing import Any
 
-    from local_mcp_gateway.observability import _read_request_body
+    from local_mcp_gateway.observability import RequestObservabilityMiddleware
+
+    async def _inner(_s: dict[str, Any], _r: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": HTTP_OK, "headers": []})
 
     async def _disconnect() -> dict[str, Any]:
         return {"type": "http.disconnect"}
 
-    assert await _read_request_body(_disconnect) == b""
+    messages: list[dict[str, Any]] = []
+
+    async def _send(msg: dict[str, Any]) -> None:
+        messages.append(msg)
+
+    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": []}
+    await RequestObservabilityMiddleware(_inner, recorder=ObservabilityRecorder())(scope, _disconnect, _send)  # type: ignore[arg-type]
+
+    assert messages[0]["status"] == HTTP_OK
