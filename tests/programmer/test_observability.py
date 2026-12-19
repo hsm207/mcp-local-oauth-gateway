@@ -13,8 +13,17 @@ from fastmcp import Client
 
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import GatewayMetrics, JsonLogFormatter, ObservabilityRecorder
-from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED
-from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, make_upstream_mcp, open_client
+from tests.conftest import (
+    HTTP_FORBIDDEN,
+    HTTP_OK,
+    HTTP_SERVICE_UNAVAILABLE,
+    HTTP_UNAUTHORIZED,
+    PUBLIC_URL,
+    StaticTokenAuthProvider,
+    make_owner_token,
+    make_upstream_mcp,
+    open_client,
+)
 
 
 def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:

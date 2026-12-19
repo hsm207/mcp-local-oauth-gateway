@@ -25,9 +25,14 @@ from PIL import Image
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.observability import ObservabilityRecorder
 from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
-from tests.conftest import HTTP_OK
-from tests.conftest import PUBLIC_URL, StaticTokenAuthProvider, make_owner_token, open_client
-from tests.conftest import parse_mcp_response as _parse_mcp_response
+from tests.conftest import (
+    HTTP_OK,
+    PUBLIC_URL,
+    StaticTokenAuthProvider,
+    make_owner_token,
+    open_client,
+    parse_mcp_response as _parse_mcp_response,
+)
 
 IMAGE_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "image_server.py"
 THRESHOLD_BYTES = 250 * 1024
@@ -126,7 +131,6 @@ async def test_server_everything_list_and_execute_via_streamable_http() -> None:
         assert tools, "server-everything returned no tools"
         assert all(t["name"].startswith("everything_") for t in tools)
 
-        # Discover tool names dynamically from tools/list (kebab-case in v2.4.1+).
         echo_tool = _find_tool(tools, name_substring="echo")
         echo_res = await _rpc_call(
             client,

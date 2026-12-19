@@ -10,11 +10,7 @@ from starlette.routing import Route
 
 from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
 from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
-from tests.conftest import HTTP_NOT_FOUND
-from tests.conftest import open_client
-
-HTTP_OK = 200
-HTTP_TOO_MANY_REQUESTS = 429
+from tests.conftest import HTTP_NOT_FOUND, HTTP_OK, HTTP_TOO_MANY_REQUESTS, open_client
 
 
 def test_rate_limiter_enforces_window_and_exponential_backoff() -> None:

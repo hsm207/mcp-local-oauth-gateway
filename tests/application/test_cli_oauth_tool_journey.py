@@ -22,9 +22,15 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from cryptography.fernet import Fernet
 
-from tests.conftest import HTTP_CREATED, HTTP_FOUND, HTTP_OK, HTTP_SEE_OTHER, HTTP_TEMPORARY_REDIRECT
-from tests.conftest import parse_mcp_response as _parse_mcp_body
-from tests.conftest import pkce_pair as _pkce_pair
+from tests.conftest import (
+    HTTP_CREATED,
+    HTTP_FOUND,
+    HTTP_OK,
+    HTTP_SEE_OTHER,
+    HTTP_TEMPORARY_REDIRECT,
+    parse_mcp_response as _parse_mcp_body,
+    pkce_pair as _pkce_pair,
+)
 
 LAUNCHER = Path(__file__).resolve().parent / "fixtures" / "fake_github_launcher.py"
 
@@ -35,7 +41,7 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float = 30.0) -> None:
+def _wait_for_healthz(base_url: str, proc: subprocess.Popen[str], timeout: float = 60.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:

@@ -14,12 +14,7 @@ from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
 from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
 from local_mcp_gateway.middleware.authz import OwnerOnlyMiddleware
 from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
-from tests.conftest import PUBLIC_URL, open_client
-
-HTTP_OK = 200
-HTTP_UNAUTHORIZED = 401
-HTTP_FORBIDDEN = 403
-HTTP_TOO_MANY_REQUESTS = 429
+from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, PUBLIC_URL, open_client
 
 
 async def _ok(_request: Request) -> JSONResponse:
