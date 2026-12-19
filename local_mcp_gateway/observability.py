@@ -1,7 +1,7 @@
 """Observability adapter: structured JSON logging, request IDs, Prometheus metrics, and /healthz.
 
-Clean Architecture: this module is an edge adapter. core.py and supervisor.py
-remain standard-library-only and never import this module.
+Clean Architecture: this module is an edge adapter. ``core.py`` and
+``supervisor.py`` remain standard-library-only and never import this module.
 """
 
 from __future__ import annotations
@@ -21,13 +21,22 @@ from typing import Any
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from local_mcp_gateway.defaults import DEFAULT_READINESS_TIMEOUT_SECONDS
+
+__all__ = [
+    "GatewayMetrics",
+    "JsonLogFormatter",
+    "ObservabilityRecorder",
+    "RequestObservabilityMiddleware",
+    "build_healthz_response",
+    "build_metrics_response",
+    "configure_json_logging",
+    "current_request_id",
+]
+
 logger = logging.getLogger("local_mcp_gateway.observability")
 
 current_request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
-
-
-def _escape_label(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -93,53 +102,35 @@ class GatewayMetrics:
         return saved
 
     def render_prometheus(self) -> str:
-        lines: list[str] = [
-            "# HELP gateway_http_requests_total Total HTTP requests by route and status code.",
-            "# TYPE gateway_http_requests_total counter",
-        ]
         with self._lock:
-            for (route, status), count in sorted(self._requests.items()):
-                lines.append(
-                    f'gateway_http_requests_total{{route="{_escape_label(route)}",status="{_escape_label(status)}"}} {count}'
-                )
-
-            lines.extend(
-                [
-                    "# HELP gateway_tool_calls_total Total MCP tool calls by backend and tool name.",
-                    "# TYPE gateway_tool_calls_total counter",
-                ]
-            )
-            for (backend, tool), count in sorted(self._tool_calls.items()):
-                lines.append(
-                    f'gateway_tool_calls_total{{backend="{_escape_label(backend)}",tool="{_escape_label(tool)}"}} {count}'
-                )
-
-            lines.extend(
-                [
-                    "# HELP gateway_auth_failures_total Total authentication/authorization failures by reason.",
-                    "# TYPE gateway_auth_failures_total counter",
-                ]
-            )
-            for reason, count in sorted(self._auth_failures.items()):
-                lines.append(f'gateway_auth_failures_total{{reason="{_escape_label(reason)}"}} {count}')
-
-            lines.extend(
-                [
-                    "# HELP gateway_subprocess_restarts_total Total upstream subprocess restarts by backend.",
-                    "# TYPE gateway_subprocess_restarts_total counter",
-                ]
-            )
-            for backend, count in sorted(self._subprocess_restarts.items()):
-                lines.append(f'gateway_subprocess_restarts_total{{backend="{_escape_label(backend)}"}} {count}')
-
-            lines.extend(
-                [
-                    "# HELP gateway_compression_bytes_saved_total Total bytes saved by image compression.",
-                    "# TYPE gateway_compression_bytes_saved_total counter",
-                    f"gateway_compression_bytes_saved_total {self._compression_bytes_saved}",
-                ]
-            )
-        return "\n".join(lines) + "\n"
+            sections = [
+                _render_counter_section(
+                    "gateway_http_requests_total",
+                    "Total HTTP requests by route and status code.",
+                    [(dict(route=r, status=s), c) for (r, s), c in sorted(self._requests.items())],
+                ),
+                _render_counter_section(
+                    "gateway_tool_calls_total",
+                    "Total MCP tool calls by backend and tool name.",
+                    [(dict(backend=b, tool=t), c) for (b, t), c in sorted(self._tool_calls.items())],
+                ),
+                _render_counter_section(
+                    "gateway_auth_failures_total",
+                    "Total authentication/authorization failures by reason.",
+                    [(dict(reason=r), c) for r, c in sorted(self._auth_failures.items())],
+                ),
+                _render_counter_section(
+                    "gateway_subprocess_restarts_total",
+                    "Total upstream subprocess restarts by backend.",
+                    [(dict(backend=b), c) for b, c in sorted(self._subprocess_restarts.items())],
+                ),
+                _render_counter_section(
+                    "gateway_compression_bytes_saved_total",
+                    "Total bytes saved by image compression.",
+                    [({}, self._compression_bytes_saved)],
+                ),
+            ]
+        return "\n".join(line for section in sections for line in section) + "\n"
 
 
 class ObservabilityRecorder:
@@ -147,12 +138,6 @@ class ObservabilityRecorder:
 
     def __init__(self, metrics: GatewayMetrics | None = None) -> None:
         self.metrics = metrics if metrics is not None else GatewayMetrics()
-
-    def _log(self, level: int, event: str, **fields: Any) -> None:
-        req_id = current_request_id.get()
-        if req_id is not None:
-            fields.setdefault("request_id", req_id)
-        logger.log(level, event, extra={"fields": fields})
 
     def record_mcp_request(
         self,
@@ -200,39 +185,11 @@ class ObservabilityRecorder:
             bytes_saved=saved,
         )
 
-
-def _infer_backend_and_tool(body: bytes, backend_names: tuple[str, ...]) -> tuple[str | None, str | None, str | None]:
-    """Extract (rpc_method, tool_name, backend_name) from a JSON-RPC request body."""
-    if not body:
-        return None, None, None
-    try:
-        payload = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
-        return None, None, None
-    if not isinstance(payload, dict):
-        return None, None, None
-    rpc_method = payload.get("method")
-    if not isinstance(rpc_method, str):
-        return None, None, None
-    params = payload.get("params")
-    tool: str | None = None
-    backend: str | None = None
-    if rpc_method == "tools/call" and isinstance(params, dict):
-        raw_name = params.get("name")
-        if isinstance(raw_name, str):
-            tool = raw_name
-            for name in backend_names:
-                if tool.startswith(f"{name}_"):
-                    backend = name
-                    break
-    return rpc_method, tool, backend
-
-
-def _extract_request_id(scope: Scope) -> str:
-    for raw_k, raw_v in scope.get("headers", ()):
-        if raw_k.lower() == b"x-request-id" and raw_v:
-            return raw_v.decode("latin-1").strip()
-    return uuid.uuid4().hex
+    def _log(self, level: int, event: str, **fields: Any) -> None:
+        req_id = current_request_id.get()
+        if req_id is not None:
+            fields.setdefault("request_id", req_id)
+        logger.log(level, event, extra={"fields": fields})
 
 
 class RequestObservabilityMiddleware:
@@ -251,9 +208,6 @@ class RequestObservabilityMiddleware:
         self.backend_names = backend_names
         self.observed_paths = observed_paths
 
-    def _is_observed(self, path: str) -> bool:
-        return any(path == p or path.startswith(p + "/") for p in self.observed_paths)
-
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -264,57 +218,37 @@ class RequestObservabilityMiddleware:
         token = current_request_id.set(request_id)
         start = time.perf_counter()
         status_code = 500
-
-        rpc_method: str | None = None
-        tool: str | None = None
-        backend: str | None = None
+        rpc_method = tool = backend = None
         replay_receive = receive
 
         try:
             if self._is_observed(path) and scope.get("method") == "POST":
-                chunks: list[bytes] = []
-                while True:
-                    message = await receive()
-                    if message["type"] != "http.request":
-                        break
-                    chunks.append(message.get("body", b""))
-                    if not message.get("more_body", False):
-                        break
-                body = b"".join(chunks)
+                body = await _read_request_body(receive)
                 rpc_method, tool, backend = _infer_backend_and_tool(body, self.backend_names)
-                sent = False
-
-                async def _replay() -> Message:
-                    nonlocal sent
-                    if not sent:
-                        sent = True
-                        return {"type": "http.request", "body": body, "more_body": False}
-                    return await receive()
-
-                replay_receive = _replay
+                replay_receive = _make_replay_receive(body, receive)
 
             async def _send_wrapper(message: Message) -> None:
                 nonlocal status_code
                 if message["type"] == "http.response.start":
                     status_code = int(message["status"])
-                    headers = list(message.get("headers", ()))
-                    headers.append((b"x-request-id", request_id.encode("latin-1")))
-                    message = {**message, "headers": headers}
+                    message = _inject_request_id_header(message, request_id)
                 await send(message)
 
             await self.app(scope, replay_receive, _send_wrapper)
         finally:
             if self._is_observed(path):
-                duration_ms = (time.perf_counter() - start) * 1000.0
                 self.recorder.record_mcp_request(
                     route=path,
                     method=rpc_method,
                     tool=tool,
                     backend=backend,
                     status=status_code,
-                    duration_ms=duration_ms,
+                    duration_ms=(time.perf_counter() - start) * 1000.0,
                 )
             current_request_id.reset(token)
+
+    def _is_observed(self, path: str) -> bool:
+        return any(path == p or path.startswith(p + "/") for p in self.observed_paths)
 
 
 def build_metrics_response(metrics: GatewayMetrics) -> PlainTextResponse:
@@ -327,9 +261,9 @@ def build_metrics_response(metrics: GatewayMetrics) -> PlainTextResponse:
 async def build_healthz_response(
     probes: dict[str, Callable[[], Awaitable[Any]]],
     *,
-    timeout_seconds: float = 5.0,
+    timeout_seconds: float = DEFAULT_READINESS_TIMEOUT_SECONDS,
 ) -> JSONResponse:
-    """Run backend readiness probes concurrently with a short timeout."""
+    """Run backend readiness probes concurrently with a bounded timeout."""
     results: dict[str, dict[str, Any]] = {}
     all_ok = True
 
@@ -358,3 +292,85 @@ async def build_healthz_response(
         {"status": "ok" if all_ok else "degraded", "backends": results},
         status_code=status_code,
     )
+
+
+def _render_counter_section(name: str, help_text: str, samples: list[tuple[dict[str, str], int]]) -> list[str]:
+    lines = [f"# HELP {name} {help_text}", f"# TYPE {name} counter"]
+    for labels, count in samples:
+        if labels:
+            rendered = ",".join(f'{k}="{_escape_label(v)}"' for k, v in labels.items())
+            lines.append(f"{name}{{{rendered}}} {count}")
+        else:
+            lines.append(f"{name} {count}")
+    return lines
+
+
+def _escape_label(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _infer_backend_and_tool(body: bytes, backend_names: tuple[str, ...]) -> tuple[str | None, str | None, str | None]:
+    """Extract (rpc_method, tool_name, backend_name) from a JSON-RPC request body."""
+    if not body:
+        return None, None, None
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return None, None, None
+    if not isinstance(payload, dict):
+        return None, None, None
+    rpc_method = payload.get("method")
+    if not isinstance(rpc_method, str):
+        return None, None, None
+    params = payload.get("params")
+    if rpc_method != "tools/call" or not isinstance(params, dict):
+        return rpc_method, None, None
+    raw_name = params.get("name")
+    if not isinstance(raw_name, str):
+        return rpc_method, None, None
+    return rpc_method, raw_name, _match_backend(raw_name, backend_names)
+
+
+def _match_backend(tool_name: str, backend_names: tuple[str, ...]) -> str | None:
+    for name in backend_names:
+        if tool_name.startswith(f"{name}_"):
+            return name
+    return None
+
+
+def _extract_request_id(scope: Scope) -> str:
+    for raw_k, raw_v in scope.get("headers", ()):
+        if raw_k.lower() == b"x-request-id" and raw_v:
+            return raw_v.decode("latin-1").strip()
+    return uuid.uuid4().hex
+
+
+async def _read_request_body(receive: Receive) -> bytes:
+    chunks: list[bytes] = []
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            break
+        chunks.append(message.get("body", b""))
+        if not message.get("more_body", False):
+            break
+    return b"".join(chunks)
+
+
+def _make_replay_receive(body: bytes, receive: Receive) -> Receive:
+    sent = False
+
+    async def _replay() -> Message:
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return await receive()
+
+    return _replay
+
+
+def _inject_request_id_header(message: Message, request_id: str) -> Message:
+    headers = list(message.get("headers", ()))
+    headers.append((b"x-request-id", request_id.encode("latin-1")))
+    return {**message, "headers": headers}
