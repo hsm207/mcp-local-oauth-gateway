@@ -59,6 +59,7 @@ def build_gateway_config(
         allowed_owners=tuple(args.owner),
         state_path=args.state_path,
         media_threshold_bytes=args.media_threshold_kb * 1024,
+        expose_image_urls=args.expose_image_urls,
     )
 
 
@@ -138,6 +139,11 @@ def _add_server_args(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=250,
         help="Compress ImageContent payloads larger than this threshold in KB (default: 250).",
+    )
+    parser.add_argument(
+        "--expose-image-urls",
+        action="store_true",
+        help="Append short-lived unguessable /artifacts/<token> URLs for ImageContent blocks.",
     )
 
 
