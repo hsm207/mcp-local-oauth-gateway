@@ -156,3 +156,26 @@ In the browser UI:
 ### Live Verification Notes
 - **Public CT-log scanners:** Because Let's Encrypt certificates for `<node>.<tailnet>.ts.net` are published to Certificate Transparency logs, automated scanners may probe paths such as `GET /.env` or `GET /.git/HEAD` within minutes of Funnel starting. The gateway serves `404 Not Found` for all unknown paths; keep Funnel off when not actively testing.
 - **Live image passthrough (Blender Lab MCP):** Reconnecting MCP Inspector to the same HTTPS Funnel URL backed by [blender-mcp.md](blender-mcp.md) reused the existing OAuth session, discovered all `26` `blender_*` tools, and returned `blender_get_screenshot_of_area_as_image` (`image/png`, `1574×999`) intact with zero compression loss when under the `250 KB` threshold.
+
+---
+
+## Step 7: Turning Funnel Off (Security Caveat)
+
+Stopping `mcp-local-oauth-gateway` does **not** stop Tailscale Funnel. Funnel runs separately inside the Tailscale service.
+
+- While nothing listens on port `9191`, visitors get `502 Bad Gateway`.
+- If you leave Funnel enabled and later start *another* local app or dev server on port `9191`, Tailscale immediately exposes that app to the public internet with no OAuth in front of it.
+
+Check and disable Funnel from the CLI when you are done:
+
+```powershell
+# Check what Funnel is currently exposing
+tailscale funnel status
+
+# Turn off Funnel on port 443
+tailscale funnel --https=443 off
+```
+
+*(On Windows, the Tailscale tray app does not have a per-port Funnel toggle. You can either run the CLI command above, disconnect Tailscale entirely from the tray menu, or disable Funnel globally for the node in the Tailscale Admin Console.)*
+
+When you turn Funnel back on later, your node keeps the same static URL (`https://<node>.<tailnet>.ts.net`). Nothing needs to be reconfigured in GitHub OAuth or your AI client.
