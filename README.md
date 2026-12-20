@@ -1,5 +1,10 @@
 # `mcp-local-oauth-gateway`
 
+[![CI](https://github.com/hsm207/mcp-local-oauth-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/hsm207/mcp-local-oauth-gateway/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/mcp-local-oauth-gateway)](https://pypi.org/project/mcp-local-oauth-gateway/)
+[![Python](https://img.shields.io/pypi/pyversions/mcp-local-oauth-gateway)](https://pypi.org/project/mcp-local-oauth-gateway/)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE)
+
 Use your local `stdio` MCP servers from cloud AI apps over Streamable HTTP. Only one GitHub account can sign in: yours. Access uses OAuth 2.1 with PKCE.
 
 > **Example:** Blender ships an official local `stdio` MCP server, and the Gemini web app accepts custom MCP servers, but only over HTTPS with OAuth. This gateway connects the two, so you can drive Blender from Gemini without changing Blender's server.
