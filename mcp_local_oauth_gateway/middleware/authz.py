@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from local_mcp_gateway.core import OwnerPolicy
+from mcp_local_oauth_gateway.core import OwnerPolicy
 
 
 @dataclass(frozen=True, slots=True)

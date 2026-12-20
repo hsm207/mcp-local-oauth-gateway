@@ -10,10 +10,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
-from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.middleware.authz import OwnerOnlyMiddleware
-from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
+from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
+from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.middleware.authz import OwnerOnlyMiddleware
+from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, PUBLIC_URL, open_client
 
 

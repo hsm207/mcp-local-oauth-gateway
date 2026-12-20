@@ -19,8 +19,8 @@ from cryptography.fernet import Fernet
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider
 
-from local_mcp_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
-from local_mcp_gateway.defaults import DEFAULT_MAX_CLIENTS
+from mcp_local_oauth_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
+from mcp_local_oauth_gateway.defaults import DEFAULT_MAX_CLIENTS
 
 PUBLIC_URL = "https://gateway.example.test"
 
@@ -108,13 +108,15 @@ def make_upstream_mcp(name: str = "upstream-blender") -> FastMCP:
 @asynccontextmanager
 async def open_client(app: Any, *, timeout: float = 10.0) -> AsyncIterator[httpx.AsyncClient]:
     """Open an ASGI httpx client inside the app lifespan in the same asyncio task."""
-    async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url=PUBLIC_URL,
             timeout=timeout,
-        ) as client:
-            yield client
+        ) as client,
+    ):
+        yield client
 
 
 def parse_mcp_response(resp: httpx.Response) -> dict[str, Any]:

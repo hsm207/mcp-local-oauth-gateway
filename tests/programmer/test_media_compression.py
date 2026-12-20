@@ -12,7 +12,11 @@ import pytest
 from mcp.types import ImageContent
 from PIL import Image
 
-from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy, compress_image_bytes
+from mcp_local_oauth_gateway.middleware.media import (
+    MediaCompressionMiddleware,
+    MediaCompressionPolicy,
+    compress_image_bytes,
+)
 
 LARGE_SIZE = (400, 300)
 SMALL_SIZE = (64, 64)

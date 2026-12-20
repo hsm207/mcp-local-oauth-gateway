@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
+from mcp_local_oauth_gateway.supervisor import StdioServerConfig, SubprocessSupervisor, load_mcp_servers_config
 
 INITIAL_BACKOFF_SECONDS = 0.1
 MAX_BACKOFF_SECONDS = 1.0

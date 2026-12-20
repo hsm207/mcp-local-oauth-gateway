@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet
 from mcp.server.auth.provider import RegistrationError
 from mcp.shared.auth import OAuthClientInformationFull
 
-from local_mcp_gateway.auth.storage import FernetCodec, PersistentEncryptedStore, derive_or_load_fernet_key
+from mcp_local_oauth_gateway.auth.storage import FernetCodec, PersistentEncryptedStore, derive_or_load_fernet_key
 from tests.conftest import ProviderOptions, make_provider
 
 

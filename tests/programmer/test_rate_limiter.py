@@ -8,8 +8,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
-from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
+from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
+from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from tests.conftest import HTTP_NOT_FOUND, HTTP_OK, HTTP_TOO_MANY_REQUESTS, open_client
 
 WINDOW_SECONDS = 60.0

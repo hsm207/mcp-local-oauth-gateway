@@ -8,7 +8,7 @@ from collections.abc import Callable
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from local_mcp_gateway.core import RateLimiter
+from mcp_local_oauth_gateway.core import RateLimiter
 
 __all__ = ["RegisterRateLimitMiddleware"]
 

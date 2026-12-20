@@ -1,4 +1,4 @@
-"""Tier 2 Spec-Compliant Integration Tests (ADR-06).
+"""Spec-compliant stdio proxy integration tests.
 
 Spawns the official @modelcontextprotocol/server-everything via npx stdio and
 a local image fixture stdio server, driving both through the gateway's real
@@ -21,9 +21,9 @@ import httpx
 import pytest
 from PIL import Image
 
-from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.observability import ObservabilityRecorder
-from local_mcp_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
+from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.observability import ObservabilityRecorder
+from mcp_local_oauth_gateway.supervisor import StdioServerConfig, SubprocessSupervisor
 from tests.conftest import (
     HTTP_OK,
     PUBLIC_URL,
@@ -35,7 +35,7 @@ from tests.conftest import (
 
 IMAGE_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "image_server.py"
 THRESHOLD_BYTES = 250 * 1024
-OWNER_TOKEN = "tier2-owner-token"
+OWNER_TOKEN = "integration-owner-token"
 RPC_TIMEOUT_SECONDS = 60.0
 SPAWN_TIMEOUT_SECONDS = 30.0
 SENTINEL_CLIENT_SECRET = "sentinel-gh-secret-must-not-leak"
@@ -153,7 +153,7 @@ def _initialize_params() -> dict[str, Any]:
     return {
         "protocolVersion": "2025-03-26",
         "capabilities": {},
-        "clientInfo": {"name": "tier2-pytest", "version": "1.0.0"},
+        "clientInfo": {"name": "integration-pytest", "version": "1.0.0"},
     }
 
 

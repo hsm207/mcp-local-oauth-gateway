@@ -22,8 +22,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
-from local_mcp_gateway.defaults import (
+from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
+from mcp_local_oauth_gateway.defaults import (
     DEFAULT_ARTIFACT_TTL_SECONDS,
     DEFAULT_DCR_RATE_LIMIT_PER_MIN,
     DEFAULT_DCR_RATE_WINDOW_SECONDS,
@@ -33,23 +33,23 @@ from local_mcp_gateway.defaults import (
     DEFAULT_READINESS_TIMEOUT_SECONDS,
     DEFAULT_STATE_PATH,
 )
-from local_mcp_gateway.middleware.artifacts import (
+from mcp_local_oauth_gateway.middleware.artifacts import (
     ArtifactPolicy,
     ImageArtifactLinkMiddleware,
     ImageArtifactStore,
     build_artifact_response,
 )
-from local_mcp_gateway.middleware.authz import OwnerAuthzOptions, OwnerOnlyMiddleware
-from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy
-from local_mcp_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
-from local_mcp_gateway.observability import (
+from mcp_local_oauth_gateway.middleware.authz import OwnerAuthzOptions, OwnerOnlyMiddleware
+from mcp_local_oauth_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy
+from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
+from mcp_local_oauth_gateway.observability import (
     ObservabilityRecorder,
     ObservedRouteOptions,
     RequestObservabilityMiddleware,
     build_healthz_response,
     build_metrics_response,
 )
-from local_mcp_gateway.supervisor import StdioServerConfig
+from mcp_local_oauth_gateway.supervisor import StdioServerConfig
 
 __all__ = [
     "GatewayConfig",
@@ -70,7 +70,7 @@ class GatewayConfig:
     public_url: str
     host: str = "127.0.0.1"
     port: int = 9191
-    name: str = "local-mcp-gateway"
+    name: str = "mcp-local-oauth-gateway"
     servers: tuple[StdioServerConfig, ...] | list[StdioServerConfig] = field(default_factory=tuple)
     allowed_owners: tuple[str, ...] | list[str] = field(default_factory=tuple)
     state_path: Path = DEFAULT_STATE_PATH

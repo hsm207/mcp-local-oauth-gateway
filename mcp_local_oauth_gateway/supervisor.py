@@ -1,4 +1,4 @@
-"""Subprocess supervision with bounded exponential backoff and clean shutdown (ADR-01, ADR-04).
+"""Subprocess supervision with bounded exponential backoff and clean shutdown.
 
 Framework-independent (stdlib only). Manages upstream stdio MCP server configs
 loaded from standard mcpServers JSON files, restarts crashed processes with
@@ -38,7 +38,7 @@ class StdioServerConfig:
 
 
 def load_mcp_servers_config(path: Path | str) -> list[StdioServerConfig]:
-    """Load standard mcpServers JSON config (ADR-01) into StdioServerConfig instances."""
+    """Load standard mcpServers JSON config into StdioServerConfig instances."""
     data: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
     raw_servers = data.get("mcpServers", {})
     if not isinstance(raw_servers, dict):

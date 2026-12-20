@@ -1,7 +1,7 @@
 """Shared, framework-free gateway defaults and security allowlist constants.
 
 Clean Architecture leaf module: depends only on the Python standard library
-and ``local_mcp_gateway.core`` so adapters never import concrete providers
+and ``mcp_local_oauth_gateway.core`` so adapters never import concrete providers
 just to read default values.
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from local_mcp_gateway.core import RedirectUriRule
+from mcp_local_oauth_gateway.core import RedirectUriRule
 
 __all__ = [
     "DEFAULT_ALLOWED_REDIRECT_RULES",
