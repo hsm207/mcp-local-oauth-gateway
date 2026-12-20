@@ -16,13 +16,14 @@ During client registration and authorization, the gateway parses redirect URIs s
 
 - It rejects empty `redirect_uris` lists.
 - It rejects userinfo tricks (such as `http://localhost:8080@evil.com/callback`).
-- The default allowlist permits only six hosts verified against real clients:
+- The default allowlist permits only seven hosts verified against real clients:
   - `http://localhost` (ports `1`–`65535`)
   - `http://127.0.0.1` (ports `1`–`65535`)
   - `https://oauth-redirect.googleusercontent.com`
   - `https://oauth-redirect-sandbox.googleusercontent.com`
   - `https://oauth-redirect-test.googleusercontent.com`
   - `https://agent.meta.ai`
+  - `https://chatgpt.com`
 
 ## Dynamic Client Registration (DCR) Guardrails
 
