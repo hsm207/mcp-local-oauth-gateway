@@ -1,10 +1,10 @@
 # Google Gemini Web App — MCP Client Bridge Limitations
 
 **Observed Date:** 2026-12-20  
-**Test Environment:** Google Gemini Apps Developer Mode (`https://gemini.google.com/devmode`) → Tailscale Funnel (`https://<node>.<tailnet>.ts.net/mcp`) → `local-mcp-gateway` (GitHub OAuth 2.1 + PKCE, Streamable HTTP) → `@modelcontextprotocol/server-everything` (`stdio`)  
+**Test Environment:** Google Gemini Apps Developer Mode (`https://gemini.google.com/devmode`) → Tailscale Funnel (`https://<node>.<tailnet>.ts.net/mcp`) → `mcp-local-oauth-gateway` (GitHub OAuth 2.1 + PKCE, Streamable HTTP) → `@modelcontextprotocol/server-everything` (`stdio`)  
 **Tools Tested:** 22 of 23 (`everything_get-env` intentionally skipped so gateway process environment variables were not sent into chat)
 
-> **Purpose:** Record empirical platform limitations observed in Google Gemini's hosted MCP client bridge as of **2026-12-20**, clearly separating upstream client-bridge behavior from `local-mcp-gateway` behavior. Re-test this matrix when Google updates Gemini Custom Connected Apps.
+> **Purpose:** Record empirical platform limitations observed in Google Gemini's hosted MCP client bridge as of **2026-12-20**, clearly separating upstream client-bridge behavior from `mcp-local-oauth-gateway` behavior. Re-test this matrix when Google updates Gemini Custom Connected Apps.
 
 ---
 
@@ -22,7 +22,7 @@
 
 Google's hosted MCP bridge currently flattens the MCP `tools/call` `content[]` array into plain text before passing tool outputs to the Gemini model:
 
-| Tool | What `local-mcp-gateway` Returned (Verified via ASGI Probe) | What Reached the Gemini Model | Dropped |
+| Tool | What `mcp-local-oauth-gateway` Returned (Verified via ASGI Probe) | What Reached the Gemini Model | Dropped |
 | --- | --- | --- | --- |
 | `everything_get-tiny-image` | `['text', 'image', 'text']` (`mimeType="image/png"`, `b64_len=1716`) | `"Here's the image you requested:\nThe image above is the MCP logo."` | `image` block |
 | `everything_get-resource-links` | `['text', 'resource_link', 'resource_link', ...]` | `"Here are 3 resource links to resources available in this server:"` | All `resource_link` blocks |

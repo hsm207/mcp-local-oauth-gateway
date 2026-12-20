@@ -1,26 +1,33 @@
 # `mcp-local-oauth-gateway`
 
-Expose any local `stdio` **Model Context Protocol (MCP)** server to remote cloud AI clients over Streamable HTTP — protected by single-owner **OAuth 2.1 + PKCE**, strict Dynamic Client Registration (DCR) guardrails, and encrypted state persistence.
+Use your local `stdio` MCP servers from cloud AI apps over Streamable HTTP. Only one GitHub account can sign in: yours. Access uses OAuth 2.1 with PKCE.
 
-**Zero Docker · Zero Redis · Zero custom domains · Cross-platform · 99%+ line & branch coverage · GNU AGPLv3**
+> **Example:** Blender ships an official local `stdio` MCP server, and the Gemini web app accepts custom MCP servers, but only over HTTPS with OAuth. This gateway connects the two, so you can drive Blender from Gemini without changing Blender's server.
+
+**Who it's for:** developers and AI power users who run an MCP server locally and want to call its tools from a cloud AI app.
+
+| Before | After |
+| --- | --- |
+| Works only in local desktop clients | Works in any remote OAuth 2.1 MCP client (such as the Gemini web app) |
 
 ---
 
 ## Why It Exists
 
-1. **Local `stdio` MCP servers are invisible to cloud AI clients.**  
-   Many MCP servers run locally over `stdio` on your machine, while hosted AI apps only speak remote HTTPS with OAuth 2.1. `mcp-local-oauth-gateway` bridges your existing `mcpServers.json` over Streamable HTTP with one command.
-2. **Raw tunnels are a security nightmare.**  
-   Pointing a public tunnel directly at a local MCP server lets anyone who discovers the URL invoke your tools. This gateway binds strictly to loopback, enforces deny-by-default single-owner GitHub OAuth 2.1 + PKCE, exact redirect-URI parsing, per-IP DCR rate limiting (`10 req/min` + exponential backoff), and LRU-bounded client registration (`20` clients).
-3. **Some remote MCP bridges strip inline `ImageContent` blocks.**  
-   When a cloud client drops tool-returned screenshots (observed on Gemini Web App), the opt-in `--expose-image-urls` flag preserves the original `ImageContent` untouched and appends a short-lived, 256-bit unguessable `/artifacts/<token>.<ext>` URL (`300s` TTL, `32`-item LRU cap, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`). Sandboxed clients with outbound HTTPS (such as Gemini Tasks) can fetch full-resolution images cleanly.
+1. **Local `stdio` servers are invisible to cloud AI apps.**  
+   Hosted clients speak HTTPS over Streamable HTTP, not local standard I/O. The gateway bridges any server in your `mcpServers.json` with one command, after a one-time GitHub OAuth App and tunnel setup.
+2. **Raw tunnels leave your tools open to anyone.**  
+   Pointing a public tunnel straight at a local server lets whoever finds the URL run your tools. The gateway binds only to loopback and checks that the caller is your GitHub account.
+3. **Your server stays unchanged.**  
+   Cloud clients expect OAuth 2.1, PKCE, and Dynamic Client Registration (automatic client sign-up), and they do not all behave the same way. The gateway handles that protocol for you, so your `stdio` server needs no fork and keeps working locally.
 
 ---
 
-## Quickstart (`uvx`)
+## Quickstart
 
-1. Create a **GitHub OAuth App** with callback URL `<PUBLIC_URL>/auth/callback`.
-2. Export your credentials and launch against any standard `mcpServers.json`:
+1. Get a public HTTPS URL for your machine (see the [Tailscale Funnel guide](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md)).
+2. Create a **GitHub OAuth App** with callback URL `<PUBLIC_URL>/auth/callback`.
+3. Export your credentials and start the gateway with any standard `mcpServers.json`:
 
 ```bash
 export GITHUB_CLIENT_ID="your-client-id"
@@ -32,9 +39,11 @@ uvx mcp-local-oauth-gateway \
   --owner your-github-login
 ```
 
-Pass `--expose-image-urls` if your remote AI client strips inline `ImageContent` blocks and supports outbound HTTPS fetches.
+If your cloud client strips inline images but can fetch HTTPS URLs, pass `--expose-image-urls`. See [Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md) for details.
 
-### Local `.env` Launcher (From Repo Clone)
+## Alternative: Run from a Repo Clone
+
+Use this if you cloned the repository and prefer configuring credentials in a `.env` file:
 
 ```bash
 cp .env.example .env
@@ -48,43 +57,49 @@ uv run python scripts/start_gateway.py
 
 ```mermaid
 flowchart LR
-    C["Remote AI Client"] -->|"HTTPS Tunnel"| G["mcp-local-oauth-gateway<br/>(127.0.0.1:9191)"]
-    G -->|"OAuth 2.1 + PKCE"| GH["GitHub OAuth IdP"]
-    G -->|"Owner-only /mcp"| P["Namespaced ProxyProvider<br/>(+ Media Compression & Artifact URLs)"]
-    P -->|"stdio"| U["Upstream MCP Server"]
-    G -->|"JSON logs /metrics /healthz"| O["Observability"]
+    C["Remote AI Client<br/>(e.g. Gemini web app)"] -->|"HTTPS Tunnel<br/>(e.g. Tailscale Funnel)"| G["mcp-local-oauth-gateway<br/>(127.0.0.1:9191)"]
+    G <-->|"OAuth 2.1 + PKCE"| GH["GitHub OAuth"]
+    G -->|"stdio"| U["Upstream MCP Server<br/>(e.g. Blender)"]
+    G -.->|"JSON logs, /metrics,<br/>/healthz, OTLP"| O["Monitoring (optional)"]
 ```
 
 ---
 
-## Security Invariants & Trade-Offs
+## Security
 
-- **Loopback-only binding:** Refuses non-loopback `--host` values (`127.0.0.1`, `localhost`, or `::1`).
-- **Deny-by-default single-owner auth:** `--owner` is required; an empty allowlist denies everyone.
-- **Exact redirect-URI parsing:** Rejects userinfo tricks (e.g. `http://localhost:8080@evil.com/callback`) and empty `redirect_uris`. Default allowlist covers only the 5 empirically verified hosts (`localhost`, `127.0.0.1`, and `oauth-redirect`, `oauth-redirect-sandbox`, `oauth-redirect-test` `.googleusercontent.com`).
-- **DCR DoS protection:** `POST /register` enforces `10 req/min` per IP with exponential backoff (`429` + `Retry-After`) and LRU eviction at `20` clients.
-- **Encrypted state persistence:** Fernet-encrypted `state.json` written atomically via temp file + `os.fdopen` + `os.replace` using a monotonic generation counter and `asyncio.to_thread` flushing.
-- **Child-process environment isolation:** Regression-tested that gateway secrets (`GITHUB_CLIENT_SECRET`, `LOCAL_MCP_GATEWAY_KEY`) do not leak to `stdio` child processes.
-- **Safe logging:** Never logs secrets, tokens, authorization codes, `code_verifier`, or raw artifact capability tokens; emits structured JSON `dcr_reject` and `artifact_*` lifecycle events.
-- **OpenTelemetry tracing (FastMCP / FastAPI pattern):** Core instruments requests with `opentelemetry-api` (W3C `traceparent` propagation, `mcp.request` / `mcp.tools.call` spans, and `trace_id`/`span_id` log correlation; zero-overhead no-op when unconfigured). Install **`mcp-local-oauth-gateway[otel]`** and set `OTEL_EXPORTER_OTLP_ENDPOINT` to export spans over OTLP HTTP (no heavy `grpcio`).
-- **Known trade-off (`/metrics` & `/healthz`):** Both endpoints are unauthenticated. `/metrics` contains no PII or tokens, but `gateway_tool_calls_total{backend,tool}` exposes server and tool names if reachable through your tunnel. Restrict `/metrics` at your reverse proxy or tunnel layer if undesired.
+- **Loopback only.** The server refuses non-loopback `--host` values. Public traffic reaches it only through a tunnel or reverse proxy you run.
+- **Owner only.** `--owner` is required. Any GitHub login that does not match is denied.
+- **No secret leaks to child servers.** The gateway keeps its own credentials (such as `GITHUB_CLIENT_SECRET` and `LOCAL_MCP_GATEWAY_KEY`) out of upstream `stdio` environments.
+- **Safe logs.** Logs never include secrets, tokens, authorization codes, `code_verifier` values, or raw artifact URLs or tokens.
+
+See [docs/security.md](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/security.md) for redirect-URI rules, registration rate limits, encrypted state storage, artifact URLs, and known trade-offs.
+
+---
+
+## Observability
+
+- **Structured JSON logs:** Lifecycle events and errors go to stdout as JSON with `trace_id` and `span_id` fields when tracing is active.
+- **OpenTelemetry tracing:** Core code depends only on `opentelemetry-api`, which does nothing when unconfigured. It propagates W3C `traceparent` headers across `mcp.request` and `mcp.tools.call` spans. Install **`mcp-local-oauth-gateway[otel]`** and set `OTEL_EXPORTER_OTLP_ENDPOINT` to export spans over OTLP HTTP.
+- **`/metrics` and `/healthz`:** Both endpoints are unauthenticated for local probes and scrapers. Anyone with your public URL can see which server and tool names you called and how often, but not your arguments, outputs, or tokens. Restrict `/metrics` at your tunnel or reverse proxy if you want those names private.
 
 ---
 
 ## Guides & Compatibility
 
-- **[Tailscale Funnel Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md)** — free static HTTPS URL without a custom domain or tight rate caps.
-- **[Official Blender Lab MCP Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/blender-mcp.md)** — example integration verified end-to-end with live viewport screenshots.
-- **[Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md)** — empirical matrix covering Chat vs. Tasks, DCR behavior, and `--expose-image-urls`.
+- **[Security Model & Details](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/security.md):** Redirect-URI rules, DCR limits, encrypted state storage, and `--expose-image-urls` security invariants.
+- **[Tailscale Funnel Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md):** Free static HTTPS URL without a custom domain or tight rate caps.
+- **[Official Blender Lab MCP Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/blender-mcp.md):** Worked example with live viewport screenshots.
+- **[Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md):** Empirical matrix for Chat vs. Tasks, DCR behavior, and the opt-in `--expose-image-urls` workaround for clients that strip inline `ImageContent` blocks.
+- **[Roadmap](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/ROADMAP.md):** Planned post-`v0.1.0` work (additional identity providers such as Google, and DCR rate-limiter hardening).
 
 ---
 
 ## Verification
 
-- **Unit & security tests:** In-memory ASGI OAuth 2.1 + PKCE, DCR allowlist, LRU eviction, rate limiting, storage concurrency, artifact capability URLs, and boundary checks.
-- **Live `stdio` integration:** Proxying `@modelcontextprotocol/server-everything`, image compression, child-env isolation, and real CLI subprocess E2E.
-- **Live HTTPS tunnel & inspector:** Verified with Tailscale Funnel + `@modelcontextprotocol/inspector` (GitHub OAuth 2.1 + PKCE, tool execution, and inline `image/png` rendering).
-- **Live cloud client:** Verified with Gemini Apps Developer Mode (Gemini Chat + Gemini Tasks with full-resolution `--expose-image-urls` image fetch).
+- **Unit and security suite:** In-process HTTP tests cover OAuth 2.1 + PKCE, redirect-URI allowlisting, LRU eviction, rate limiting, storage concurrency, artifact URLs, and boundary checks.
+- **Live `stdio` integration:** Tested against `@modelcontextprotocol/server-everything`, including image compression, child-env isolation, and full CLI subprocess startup.
+- **Live HTTPS tunnel and inspector:** Verified with Tailscale Funnel and `@modelcontextprotocol/inspector` (GitHub OAuth 2.1 + PKCE, tool execution, and inline `image/png` rendering).
+- **Live cloud client:** Verified with Gemini Apps Developer Mode (Gemini Chat for standard text tools, and Gemini Tasks fetching full-resolution images through `--expose-image-urls`).
 
 ---
 
@@ -100,11 +115,11 @@ uv run coverage report
 # Measure AST test-to-production ratios
 uv run python scripts/code_ratio.py
 
-# Lint / format
+# Lint and format
 uv run ruff format --check mcp_local_oauth_gateway tests scripts
 uv run ruff check mcp_local_oauth_gateway tests scripts
 
-# Build sdist & wheel
+# Build sdist and wheel
 uv build
 ```
 
@@ -118,4 +133,4 @@ git config core.hooksPath .githooks
 
 ## License
 
-Licensed under the **GNU AGPLv3** — see [LICENSE](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE).
+Licensed under the **GNU AGPLv3**. See [LICENSE](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE).
