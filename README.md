@@ -139,3 +139,5 @@ git config core.hooksPath .githooks
 ## License
 
 Licensed under the **GNU AGPLv3**. See [LICENSE](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE).
+
+<!-- mcp-name: io.github.hsm207/mcp-local-oauth-gateway -->
