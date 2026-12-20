@@ -38,4 +38,5 @@ DEFAULT_ALLOWED_REDIRECT_RULES: tuple[RedirectUriRule, ...] = (
     RedirectUriRule(scheme="https", host="oauth-redirect.googleusercontent.com"),
     RedirectUriRule(scheme="https", host="oauth-redirect-sandbox.googleusercontent.com"),
     RedirectUriRule(scheme="https", host="oauth-redirect-test.googleusercontent.com"),
+    RedirectUriRule(scheme="https", host="agent.meta.ai"),
 )

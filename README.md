@@ -13,7 +13,7 @@ Use your local `stdio` MCP servers from cloud AI apps over Streamable HTTP. Only
 
 | Before | After |
 | --- | --- |
-| Works only in local desktop clients | Works in any remote OAuth 2.1 MCP client (such as the Gemini web app) |
+| Works only in local desktop clients | Works in any remote OAuth 2.1 MCP client (such as the Gemini web app or Meta Muse) |
 
 ---
 
@@ -104,7 +104,7 @@ See [docs/security.md](https://github.com/hsm207/mcp-local-oauth-gateway/blob/ma
 - **Unit and security suite:** In-process HTTP tests cover OAuth 2.1 + PKCE, redirect-URI allowlisting, LRU eviction, rate limiting, storage concurrency, artifact URLs, and boundary checks.
 - **Live `stdio` integration:** Tested against `@modelcontextprotocol/server-everything`, including image compression, child-env isolation, and full CLI subprocess startup.
 - **Live HTTPS tunnel and inspector:** Verified with Tailscale Funnel and `@modelcontextprotocol/inspector` (GitHub OAuth 2.1 + PKCE, tool execution, and inline `image/png` rendering).
-- **Live cloud client:** Verified with Gemini Apps Developer Mode (Gemini Chat for standard text tools, and Gemini Tasks fetching full-resolution images through `--expose-image-urls`).
+- **Live cloud clients:** Verified with **Gemini Apps Developer Mode** (Gemini Chat for standard text tools, and Gemini Tasks fetching full-resolution images through `--expose-image-urls`) and **Meta Muse** (`agent.meta.ai`, full OAuth 2.1 + PKCE, Blender tool calls, and native inline `ImageContent` rendering).
 
 ---
 
