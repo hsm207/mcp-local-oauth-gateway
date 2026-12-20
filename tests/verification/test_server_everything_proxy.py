@@ -38,6 +38,8 @@ THRESHOLD_BYTES = 250 * 1024
 OWNER_TOKEN = "tier2-owner-token"
 RPC_TIMEOUT_SECONDS = 60.0
 SPAWN_TIMEOUT_SECONDS = 30.0
+SENTINEL_CLIENT_SECRET = "sentinel-gh-secret-must-not-leak"
+SENTINEL_GATEWAY_KEY = "sentinel-fernet-key-must-not-leak"
 
 
 @pytest.mark.asyncio
@@ -104,6 +106,20 @@ async def test_supervisor_crash_recovery_live_subprocess() -> None:
     assert spawned[1].returncode is not None
     assert [e for e, _ in events] == ["spawn", "crash", "restart", "spawn"]
     assert next(d for e, d in events if e == "restart")["backoff_seconds"] == cfg.initial_backoff_seconds
+
+
+@pytest.mark.asyncio
+async def test_stdio_child_process_does_not_inherit_gateway_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given gateway secrets in env, when calling everything_get-env, then no secrets leak to the child."""
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", SENTINEL_CLIENT_SECRET)
+    monkeypatch.setenv("LOCAL_MCP_GATEWAY_KEY", SENTINEL_GATEWAY_KEY)
+
+    async with _open_gateway([_everything_server_config()]) as client:
+        env_res = await _rpc_call(client, "tools/call", {"name": "everything_get-env", "arguments": {}})
+
+    payload = "".join(c.get("text", "") for c in env_res["content"])
+    assert SENTINEL_CLIENT_SECRET not in payload, "GITHUB_CLIENT_SECRET leaked to child stdio process"
+    assert SENTINEL_GATEWAY_KEY not in payload, "LOCAL_MCP_GATEWAY_KEY leaked to child stdio process"
 
 
 @asynccontextmanager
