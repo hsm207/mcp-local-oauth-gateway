@@ -152,3 +152,7 @@ In the browser UI:
 - Click **Connect** → complete GitHub OAuth 2.1 + PKCE in your browser → list tools and run `everything_echo`.
 
 *Also note the warning printed by FastMCP when running locally:* `Authorization consent screen disabled` — expected for the local single-owner dev setup; keep `tailscale funnel --https=443 off` when stepping away.
+
+### Live Verification Notes
+- **Public CT-log scanners:** Because Let's Encrypt certificates for `<node>.<tailnet>.ts.net` are published to Certificate Transparency logs, automated scanners may probe paths such as `GET /.env` or `GET /.git/HEAD` within minutes of Funnel starting. The gateway serves `404 Not Found` for all unknown paths; keep Funnel off when not actively testing.
+- **Live image passthrough (Blender Lab MCP):** Reconnecting MCP Inspector to the same HTTPS Funnel URL backed by [blender-mcp.md](blender-mcp.md) reused the existing OAuth session, discovered all `26` `blender_*` tools, and returned `blender_get_screenshot_of_area_as_image` (`image/png`, `1574×999`) intact with zero compression loss when under the `250 KB` threshold.
