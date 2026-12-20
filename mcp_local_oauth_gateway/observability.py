@@ -19,10 +19,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from opentelemetry.trace import SpanKind
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from mcp_local_oauth_gateway.defaults import DEFAULT_READINESS_TIMEOUT_SECONDS
+from mcp_local_oauth_gateway.tracing import (
+    active_trace_fields,
+    configure_otel_tracing,
+    extract_parent_context,
+    populate_span,
+    tracer,
+)
 
 __all__ = [
     "GatewayMetrics",
@@ -34,6 +42,7 @@ __all__ = [
     "build_healthz_response",
     "build_metrics_response",
     "configure_json_logging",
+    "configure_otel_tracing",
     "current_request_id",
 ]
 
@@ -76,6 +85,7 @@ class JsonLogFormatter(logging.Formatter):
         req_id = current_request_id.get()
         if req_id is not None:
             payload.setdefault("request_id", req_id)
+        payload.update(active_trace_fields())
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict):
             payload.update(fields)
@@ -230,6 +240,19 @@ class ObservabilityRecorder:
         logger.log(level, event, extra={"fields": fields})
 
 
+@dataclass(frozen=True, slots=True)
+class _TraceRequest:
+    scope: Scope
+    receive: Receive
+    send: Send
+    request_id: str
+    path: str
+    rpc_method: str | None
+    tool: str | None
+    backend: str | None
+    parent_ctx: Any
+
+
 class RequestObservabilityMiddleware:
     """ASGI middleware adding X-Request-ID, structured /mcp logs, and request metrics."""
 
@@ -251,41 +274,69 @@ class RequestObservabilityMiddleware:
             await self.app(scope, receive, send)
             return
 
-        path = scope.get("path", "")
         request_id = _extract_request_id(scope)
         token = current_request_id.set(request_id)
+        try:
+            await self._dispatch(scope, receive, _make_id_sender(send, request_id))
+        finally:
+            current_request_id.reset(token)
+
+    async def _dispatch(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope.get("path", "")
+        observed = self._is_observed(path)
         start = time.perf_counter()
-        status_code = 500
+        status_box = [500]
         rpc_method = tool = backend = None
         replay_receive = receive
+        if observed and scope.get("method") == "POST":
+            body = await _read_request_body(receive)
+            rpc_method, tool, backend = _infer_backend_and_tool(body, self.backend_names)
+            replay_receive = _make_replay_receive(body, receive)
+
+        async def _send_wrapper(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                status_box[0] = int(message["status"])
+            await send(message)
 
         try:
-            if self._is_observed(path) and scope.get("method") == "POST":
-                body = await _read_request_body(receive)
-                rpc_method, tool, backend = _infer_backend_and_tool(body, self.backend_names)
-                replay_receive = _make_replay_receive(body, receive)
-
-            async def _send_wrapper(message: Message) -> None:
-                nonlocal status_code
-                if message["type"] == "http.response.start":
-                    status_code = int(message["status"])
-                    message = _inject_request_id_header(message, request_id)
-                await send(message)
-
-            await self.app(scope, replay_receive, _send_wrapper)
-        finally:
-            if self._is_observed(path):
-                self.recorder.record_mcp_request(
-                    McpRequestEvent(
-                        route=path,
-                        method=rpc_method,
-                        tool=tool,
-                        backend=backend,
-                        status=status_code,
-                        duration_ms=(time.perf_counter() - start) * 1000.0,
-                    )
+            if observed:
+                req = _TraceRequest(
+                    scope=scope,
+                    receive=replay_receive,
+                    send=_send_wrapper,
+                    request_id=current_request_id.get() or "",
+                    path=path,
+                    rpc_method=rpc_method,
+                    tool=tool,
+                    backend=backend,
+                    parent_ctx=extract_parent_context(scope.get("headers", ())),
                 )
-            current_request_id.reset(token)
+                await self._call_traced(req, lambda: status_box[0])
+            else:
+                await self.app(scope, replay_receive, _send_wrapper)
+        finally:
+            if observed:
+                duration_ms = (time.perf_counter() - start) * 1000.0
+                self.recorder.record_mcp_request(
+                    McpRequestEvent(path, rpc_method, tool, backend, status_box[0], duration_ms)
+                )
+
+    async def _call_traced(self, req: _TraceRequest, get_status: Callable[[], int]) -> None:
+        span_name = "mcp.tools.call" if req.tool else "mcp.request"
+        with tracer.start_as_current_span(span_name, context=req.parent_ctx, kind=SpanKind.SERVER) as span:
+            await self.app(req.scope, req.receive, req.send)
+            populate_span(
+                span,
+                {
+                    "route": req.path,
+                    "method": req.scope.get("method", ""),
+                    "status_code": get_status(),
+                    "rpc_method": req.rpc_method,
+                    "tool": req.tool,
+                    "backend": req.backend,
+                    "request_id": req.request_id,
+                },
+            )
 
     def _is_observed(self, path: str) -> bool:
         return any(path == p or path.startswith(p + "/") for p in self.observed_paths)
@@ -376,6 +427,15 @@ def _match_backend(tool_name: str, backend_names: tuple[str, ...]) -> str | None
         if tool_name.startswith(f"{name}_"):
             return name
     return None
+
+
+def _make_id_sender(send: Send, request_id: str) -> Send:
+    async def _send(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            message = _inject_request_id_header(message, request_id)
+        await send(message)
+
+    return _send
 
 
 def _extract_request_id(scope: Scope) -> str:
