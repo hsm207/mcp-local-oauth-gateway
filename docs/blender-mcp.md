@@ -54,8 +54,8 @@ Point `GATEWAY_CONFIG` in your `.env` to a JSON config launching `blender-mcp` o
 ## 4. Verify Over HTTPS + OAuth 2.1
 
 1. Start the gateway with [tailscale-funnel.md](tailscale-funnel.md) active:
-   ```powershell
-   pwsh -File scripts\start_gateway.ps1
+   ```bash
+   uv run python scripts/start_gateway.py
    ```
 2. Connect `@modelcontextprotocol/inspector` to `https://<node>.<tailnet>.ts.net/mcp` (Streamable HTTP).
 3. Complete GitHub OAuth 2.1 + PKCE (or reuse your existing session).
