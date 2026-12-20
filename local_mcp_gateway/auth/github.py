@@ -89,7 +89,11 @@ class HardenedGitHubProvider(GitHubProvider):
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         """Validate redirect URIs strictly via DcrPolicy and enforce max_clients LRU."""
-        self._validate_redirect_uris(client_info)
+        try:
+            self._validate_redirect_uris(client_info)
+        except RegistrationError as exc:
+            self._emit_dcr("reject", client_info.client_id, reason=exc.error_description)
+            raise
         await super().register_client(client_info)
         await self._record_and_evict_client(client_info.client_id)
 
@@ -137,9 +141,10 @@ class HardenedGitHubProvider(GitHubProvider):
             if new_order != current_order:
                 await self.state_store.put_meta(DCR_LRU_ENTRY, {"order": new_order})
 
-    def _emit_dcr(self, event: str, client_id: str) -> None:
+    def _emit_dcr(self, event: str, client_id: str, reason: str | None = None) -> None:
         if self._on_dcr_event is not None:
-            self._on_dcr_event(event, client_id=client_id)
+            extra = {"reason": reason} if reason is not None else {}
+            self._on_dcr_event(event, client_id=client_id, **extra)
 
     def _load_lru(self) -> list[str]:
         meta = self.state_store.get_sync_meta(DCR_LRU_ENTRY) or {}

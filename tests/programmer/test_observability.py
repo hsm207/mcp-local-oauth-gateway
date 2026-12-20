@@ -84,6 +84,7 @@ def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.Lo
         recorder.record_subprocess_event("blender", "restart", {"attempt": 1, "backoff_seconds": 0.5})
         recorder.record_dcr_event("register", client_id="c1")
         recorder.record_dcr_event("evict", client_id="c0")
+        recorder.record_dcr_event("reject", client_id="c2", reason="invalid_redirect_uri")
         recorder.record_compression(400_000, 100_000)
 
     lines = set(metrics.render_prometheus().splitlines())
@@ -91,7 +92,7 @@ def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.Lo
         'gateway_subprocess_restarts_total{backend="blender"} 1',
         "gateway_compression_bytes_saved_total 300000",
     } <= lines
-    assert len(caplog.records) == 5
+    assert len(caplog.records) == 6
 
 
 @pytest.mark.asyncio

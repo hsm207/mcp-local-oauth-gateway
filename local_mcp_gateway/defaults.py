@@ -31,8 +31,7 @@ DEFAULT_READINESS_TIMEOUT_SECONDS = 5.0
 DEFAULT_ALLOWED_REDIRECT_RULES: tuple[RedirectUriRule, ...] = (
     RedirectUriRule(scheme="http", host="localhost", min_port=1, max_port=65535),
     RedirectUriRule(scheme="http", host="127.0.0.1", min_port=1, max_port=65535),
-    RedirectUriRule(scheme="https", host="gemini.google.com"),
-    RedirectUriRule(scheme="https", host="oauth.google.com"),
-    RedirectUriRule(scheme="https", host="accounts.google.com"),
-    RedirectUriRule(scheme="https", host="vertexaisearch.cloud.google.com"),
+    RedirectUriRule(scheme="https", host="oauth-redirect.googleusercontent.com"),
+    RedirectUriRule(scheme="https", host="oauth-redirect-sandbox.googleusercontent.com"),
+    RedirectUriRule(scheme="https", host="oauth-redirect-test.googleusercontent.com"),
 )

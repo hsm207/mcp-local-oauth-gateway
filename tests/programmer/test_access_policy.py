@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from local_mcp_gateway.core import DcrPolicy, OwnerPolicy, RedirectUriRule
+from local_mcp_gateway.defaults import DEFAULT_ALLOWED_REDIRECT_RULES
 
 FORBIDDEN_FRAMEWORK_IMPORTS = {"fastmcp", "starlette", "mcp", "httpx", "uvicorn", "PIL", "cryptography"}
 
@@ -53,7 +54,10 @@ def test_owner_policy_empty_allowlist_denies_by_default() -> None:
     [
         ("http://localhost:8080/callback", True),
         ("http://127.0.0.1:3000/cb", True),
-        ("https://gemini.google.com/oauth/cb", True),
+        ("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-example", True),
+        ("https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-example", True),
+        ("https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-example", True),
+        ("https://gemini.google.com/oauth/cb", False),
         ("http://localhost:8080@evil.com/callback", False),
         ("http://localhost:8080.evil.com/callback", False),
         ("https://localhost:8080/callback", False),
@@ -65,14 +69,7 @@ def test_owner_policy_empty_allowlist_denies_by_default() -> None:
 )
 def test_dcr_policy_exact_scheme_host_and_port_range(uri: str, allowed: bool) -> None:
     """Given exact scheme/host/port rules, when checking a redirect URI, then bypass vectors are rejected."""
-    policy = DcrPolicy(
-        allowed_rules=(
-            RedirectUriRule(scheme="http", host="localhost", min_port=1, max_port=65535),
-            RedirectUriRule(scheme="http", host="127.0.0.1", min_port=1, max_port=65535),
-            RedirectUriRule(scheme="https", host="gemini.google.com"),
-        ),
-        max_clients=2,
-    )
+    policy = DcrPolicy(allowed_rules=DEFAULT_ALLOWED_REDIRECT_RULES, max_clients=2)
 
     assert policy.is_redirect_uri_allowed(uri) is allowed
 
