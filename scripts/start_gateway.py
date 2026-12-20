@@ -1,4 +1,4 @@
-"""Cross-platform launcher for ``local-mcp-gateway`` using a local ``.env`` file."""
+"""Cross-platform launcher for ``mcp-local-oauth-gateway`` using a local ``.env`` file."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from local_mcp_gateway.cli import main as gateway_main
+from mcp_local_oauth_gateway.cli import main as gateway_main
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
@@ -21,7 +21,7 @@ TRUTHY_VALUES = frozenset({"1", "true", "yes"})
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Load ``.env``, validate required settings, and start ``local-mcp-gateway``."""
+    """Load ``.env``, validate required settings, and start ``mcp-local-oauth-gateway``."""
     args = argv if argv is not None else sys.argv[1:]
     env_file = Path(args[0]) if args else DEFAULT_ENV_FILE
     _load_env_file(env_file)

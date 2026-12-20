@@ -1,4 +1,4 @@
-"""CLI composition root for the Local-to-Remote MCP OAuth Gateway (ADR-04, ADR-05)."""
+"""CLI composition root for the Local-to-Remote MCP OAuth Gateway."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from pathlib import Path
 import uvicorn
 from fastmcp.server.auth import AuthProvider
 
-from local_mcp_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
-from local_mcp_gateway.defaults import DEFAULT_STATE_PATH
-from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.observability import ObservabilityRecorder, configure_json_logging
-from local_mcp_gateway.supervisor import StdioServerConfig, load_mcp_servers_config
+from mcp_local_oauth_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
+from mcp_local_oauth_gateway.defaults import DEFAULT_STATE_PATH
+from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.observability import ObservabilityRecorder, configure_json_logging
+from mcp_local_oauth_gateway.supervisor import StdioServerConfig, load_mcp_servers_config
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
@@ -44,9 +44,9 @@ def build_gateway_config(
     *,
     parser: argparse.ArgumentParser | None = None,
 ) -> GatewayConfig:
-    """Validate ADR-04 loopback binding and construct an immutable GatewayConfig."""
+    """Validate loopback-only binding and construct an immutable GatewayConfig."""
     if args.host not in LOOPBACK_HOSTS:
-        msg = "ADR-04 requires binding to loopback (127.0.0.1, localhost, or ::1)."
+        msg = "Gateway requires binding to loopback (127.0.0.1, localhost, or ::1)."
         if parser is not None:
             parser.error(msg)
         raise ValueError(msg)
@@ -79,7 +79,7 @@ def build_auth_provider(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="local-mcp-gateway",
+        prog="mcp-local-oauth-gateway",
         description="Expose local stdio MCP servers over Streamable HTTP with OAuth 2.1 + PKCE.",
     )
     _add_server_args(parser)
@@ -120,19 +120,19 @@ def _add_server_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--host",
         default="127.0.0.1",
-        help="Loopback bind host (default: 127.0.0.1; ADR-04).",
+        help="Loopback bind host (default: 127.0.0.1).",
     )
     parser.add_argument(
         "--port",
         type=int,
         default=9191,
-        help="Loopback bind port (default: 9191; ADR-04).",
+        help="Loopback bind port (default: 9191).",
     )
     parser.add_argument(
         "--config",
         type=Path,
         required=True,
-        help="Path to mcpServers JSON configuration file (ADR-01).",
+        help="Path to mcpServers JSON configuration file.",
     )
     parser.add_argument(
         "--media-threshold-kb",
@@ -152,7 +152,7 @@ def _add_auth_args(parser: argparse.ArgumentParser) -> None:
         "--auth",
         choices=tuple(AUTH_PROVIDER_FACTORIES),
         default="github",
-        help="Authentication provider mode (currently supported: github; ADR-02).",
+        help="Authentication provider mode (currently supported: github).",
     )
     parser.add_argument(
         "--owner",

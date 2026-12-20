@@ -1,4 +1,4 @@
-"""Short-lived, unguessable HTTPS capability URLs for MCP ``ImageContent`` blocks.
+"""Short-lived, 256-bit random capability URLs (300s TTL) for MCP ``ImageContent`` blocks.
 
 Opt-in delivery adapter for Remote AI Clients whose MCP bridge strips inline
 ``type: "image"`` content blocks (e.g. Google Gemini Web App) while still
@@ -23,7 +23,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from mcp.types import ImageContent, TextContent
 from starlette.responses import Response
 
-from local_mcp_gateway.defaults import DEFAULT_ARTIFACT_TTL_SECONDS, DEFAULT_MAX_ARTIFACTS
+from mcp_local_oauth_gateway.defaults import DEFAULT_ARTIFACT_TTL_SECONDS, DEFAULT_MAX_ARTIFACTS
 
 __all__ = [
     "ALLOWED_IMAGE_EXTENSIONS",

@@ -1,4 +1,4 @@
-"""Selective multimodal image compression middleware (ADR-07).
+"""Selective multimodal image compression middleware.
 
 Internal delivery policy inside Tool Request Proxying: compresses outgoing
 ``ImageContent`` blocks strictly larger than ``threshold_bytes`` (default 250 KB)
@@ -8,6 +8,7 @@ only when the JPEG result is strictly smaller than the original payload.
 from __future__ import annotations
 
 import base64
+import binascii
 import io
 import logging
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from mcp.types import ImageContent
 from PIL import Image, UnidentifiedImageError
 
-from local_mcp_gateway.defaults import DEFAULT_MEDIA_THRESHOLD_BYTES
+from mcp_local_oauth_gateway.defaults import DEFAULT_MEDIA_THRESHOLD_BYTES
 
 __all__ = [
     "DEFAULT_MEDIA_THRESHOLD_BYTES",
@@ -105,7 +106,7 @@ class MediaCompressionMiddleware(Middleware):
             return None
         try:
             raw = base64.b64decode(block.data)
-        except Exception as exc:
+        except (binascii.Error, ValueError) as exc:
             logger.warning("Skipping ImageContent compression due to invalid base64 payload: %s", exc)
             return None
         if len(raw) <= self.policy.threshold_bytes:

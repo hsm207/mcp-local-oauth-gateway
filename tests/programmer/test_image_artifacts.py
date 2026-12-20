@@ -11,15 +11,15 @@ import httpx
 import pytest
 from mcp.types import ImageContent, TextContent
 
-from local_mcp_gateway.cli import build_gateway_config, build_parser
-from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.middleware.artifacts import (
+from mcp_local_oauth_gateway.cli import build_gateway_config, build_parser
+from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.middleware.artifacts import (
     ArtifactPolicy,
     ImageArtifactLinkMiddleware,
     ImageArtifactStore,
     build_artifact_response,
 )
-from local_mcp_gateway.observability import ObservabilityRecorder
+from mcp_local_oauth_gateway.observability import ObservabilityRecorder
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nfake-png"
 PUBLIC_URL = "https://gw.example.com"

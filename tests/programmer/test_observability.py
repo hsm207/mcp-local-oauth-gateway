@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 from fastmcp import Client
 
-from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.observability import (
+from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.observability import (
     GatewayMetrics,
     JsonLogFormatter,
     ObservabilityRecorder,
@@ -64,7 +64,7 @@ def test_metrics_prometheus_text_format() -> None:
 
 def test_json_log_formatter_emits_structured_json_with_request_id() -> None:
     """Given an active request ID, when formatting a log record, then valid JSON includes request_id."""
-    record = logging.LogRecord("local_mcp_gateway", logging.INFO, __file__, 1, "mcp_request", (), None)
+    record = logging.LogRecord("mcp_local_oauth_gateway", logging.INFO, __file__, 1, "mcp_request", (), None)
     record.fields = {"request_id": "req-123", "status": HTTP_OK, "duration_ms": 4.2}
 
     parsed = json.loads(JsonLogFormatter().format(record))
@@ -79,7 +79,7 @@ def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.Lo
     """Given subprocess, DCR, and compression events, when recorded, then structured logs and metrics update."""
     metrics = GatewayMetrics()
     recorder = ObservabilityRecorder(metrics=metrics)
-    with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
+    with caplog.at_level(logging.INFO, logger="mcp_local_oauth_gateway.observability"):
         recorder.record_subprocess_event("blender", "spawn", {"pid": 1})
         recorder.record_subprocess_event("blender", "restart", {"attempt": 1, "backoff_seconds": 0.5})
         recorder.record_dcr_event("register", client_id="c1")
@@ -190,7 +190,9 @@ def test_configure_json_logging_is_idempotent() -> None:
     configure_json_logging()
     configure_json_logging()
 
-    handlers = [h for h in logging.getLogger("local_mcp_gateway").handlers if isinstance(h.formatter, JsonLogFormatter)]
+    handlers = [
+        h for h in logging.getLogger("mcp_local_oauth_gateway").handlers if isinstance(h.formatter, JsonLogFormatter)
+    ]
 
     assert len(handlers) == 1
 
@@ -294,7 +296,7 @@ async def _post_mcp_and_metrics(
     tmp_path: Path, req: ProbeRequest, caplog: pytest.LogCaptureFixture
 ) -> tuple[Any, str, str]:
     app = _make_observed_app(tmp_path, ObservabilityRecorder())
-    with caplog.at_level(logging.INFO, logger="local_mcp_gateway.observability"):
+    with caplog.at_level(logging.INFO, logger="mcp_local_oauth_gateway.observability"):
         async with open_client(app) as client:
             resp = await client.post("/mcp", json=req.payload, headers=req.headers)
             metrics = (await client.get("/metrics")).text

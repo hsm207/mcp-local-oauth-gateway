@@ -1,4 +1,4 @@
-"""Compute AST-based test-to-production code ratios for local_mcp_gateway.
+"""Compute AST-based test-to-production code ratios for mcp_local_oauth_gateway.
 
 Usage:
     uv run python scripts/code_ratio.py
@@ -11,7 +11,7 @@ import pathlib
 from dataclasses import dataclass
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PROD_DIR = ROOT / "local_mcp_gateway"
+PROD_DIR = ROOT / "mcp_local_oauth_gateway"
 TEST_DIR = ROOT / "tests"
 
 
@@ -45,11 +45,7 @@ def _docstring_lines(tree: ast.AST) -> set[int]:
 
 
 def _is_docstring_expr(node: ast.AST) -> bool:
-    return (
-        isinstance(node, ast.Expr)
-        and isinstance(node.value, ast.Constant)
-        and isinstance(node.value.value, str)
-    )
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
 
 
 def _measure_file(path: pathlib.Path) -> FileStats:
@@ -115,7 +111,7 @@ def main() -> None:
     test_rows = _measure_dir(TEST_DIR)
     test_only_rows = [r for r in test_rows if "/fixtures/" not in r.path and not r.path.endswith("/conftest.py")]
 
-    prod = _print_table("PROD (local_mcp_gateway)", prod_rows)
+    prod = _print_table("PROD (mcp_local_oauth_gateway)", prod_rows)
     all_tests = _print_table("TESTS (tests, incl fixtures & conftest)", test_rows)
     test_only = _print_table("TESTS ONLY (test_*.py)", test_only_rows)
 

@@ -16,13 +16,13 @@ import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from local_mcp_gateway.defaults import DEFAULT_READINESS_TIMEOUT_SECONDS
+from mcp_local_oauth_gateway.defaults import DEFAULT_READINESS_TIMEOUT_SECONDS
 
 __all__ = [
     "GatewayMetrics",
@@ -58,7 +58,7 @@ class McpRequestEvent:
     duration_ms: float
 
 
-logger = logging.getLogger("local_mcp_gateway.observability")
+logger = logging.getLogger("mcp_local_oauth_gateway.observability")
 
 current_request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
 
@@ -68,7 +68,7 @@ class JsonLogFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "event": record.getMessage(),
@@ -84,7 +84,7 @@ class JsonLogFormatter(logging.Formatter):
 
 def configure_json_logging(level: int = logging.INFO) -> None:
     """Attach a JsonLogFormatter stream handler to the gateway logger hierarchy."""
-    root = logging.getLogger("local_mcp_gateway")
+    root = logging.getLogger("mcp_local_oauth_gateway")
     root.setLevel(level)
     if not any(isinstance(h.formatter, JsonLogFormatter) for h in root.handlers):
         handler = logging.StreamHandler()

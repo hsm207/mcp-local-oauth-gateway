@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from local_mcp_gateway import cli
-from local_mcp_gateway.auth.github import HardenedGitHubProvider
-from local_mcp_gateway.gateway import GatewayConfig
+from mcp_local_oauth_gateway import cli
+from mcp_local_oauth_gateway.auth.github import HardenedGitHubProvider
+from mcp_local_oauth_gateway.gateway import GatewayConfig
 from tests.conftest import CLI_OK_EXIT_CODE, CLI_USAGE_EXIT_CODE, PUBLIC_URL
 
 MEDIA_THRESHOLD_KB = 300
@@ -91,11 +91,11 @@ def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.Captu
 
 
 def test_cli_module_main_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Given --help, running local_mcp_gateway.cli as __main__ invokes main and exits 0."""
-    monkeypatch.setattr(sys, "argv", ["local-mcp-gateway", "--help"])
+    """Given --help, running mcp_local_oauth_gateway.cli as __main__ invokes main and exits 0."""
+    monkeypatch.setattr(sys, "argv", ["mcp-local-oauth-gateway", "--help"])
 
     with pytest.raises(SystemExit) as exc:
-        runpy.run_module("local_mcp_gateway.cli", run_name="__main__")
+        runpy.run_module("mcp_local_oauth_gateway.cli", run_name="__main__")
 
     assert exc.value.code == CLI_OK_EXIT_CODE
 

@@ -1,10 +1,10 @@
-"""Subprocess launcher for the Tier 3-local application test."""
+"""Subprocess launcher for the end-to-end CLI application test."""
 
 from __future__ import annotations
 
 import sys
 
-from local_mcp_gateway import cli
+from mcp_local_oauth_gateway import cli
 from tests.conftest import install_fake_github_http
 
 if __name__ == "__main__":

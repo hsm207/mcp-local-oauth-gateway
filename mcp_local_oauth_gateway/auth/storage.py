@@ -1,4 +1,4 @@
-"""Encrypted storage primitives for OAuth state persistence (ADR-03, Section 7).
+"""Encrypted storage primitives for OAuth state persistence.
 
 Provides three cohesive layers:
 - ``FernetCodec``: key derivation and JSON snapshot encryption/decryption.
@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -105,9 +105,7 @@ class InMemoryStore(BaseStore):
             if entry is None:
                 return None
             raw_expires = entry.get("expires_at")
-            expires_at = (
-                datetime.fromtimestamp(float(raw_expires), tz=timezone.utc) if raw_expires is not None else None
-            )
+            expires_at = datetime.fromtimestamp(float(raw_expires), tz=UTC) if raw_expires is not None else None
             return ManagedEntry(value=dict(entry["value"]), expires_at=expires_at)
 
     async def _put_managed_entry(
@@ -121,7 +119,7 @@ class InMemoryStore(BaseStore):
             col = self._data.setdefault(collection, {})
             record: dict[str, Any] = {"value": dict(managed_entry.value)}
             if managed_entry.expires_at is not None:
-                delta = (managed_entry.expires_at - datetime.now(timezone.utc)).total_seconds()
+                delta = (managed_entry.expires_at - datetime.now(UTC)).total_seconds()
                 record["expires_at"] = self._clock() + max(0.0, delta)
             col[key] = record
 
@@ -233,8 +231,7 @@ class PersistentEncryptedStore(BaseStore):
 
     def _mark_flushed(self, generation: int) -> None:
         with self._state_lock:
-            if generation > self._flushed_generation:
-                self._flushed_generation = generation
+            self._flushed_generation = max(self._flushed_generation, generation)
 
     def _read_from_disk(self) -> dict[str, dict[str, dict[str, Any]]]:
         if not self.state_path.exists():

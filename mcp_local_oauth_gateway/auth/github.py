@@ -1,6 +1,6 @@
 """GitHub OAuth 2.1 + PKCE provider with encrypted persistence and DCR guardrails.
 
-Implements ADR-02 and ADR-03 from spec-v1.4.txt:
+Implements single-owner GitHub OAuth 2.1 + PKCE and hardened Dynamic Client Registration:
 - Default v1 identity provider via FastMCP GitHubProvider.
 - Strict URI-parsed redirect_uri allowlisting on POST /register (DCR).
 - Max registered DCR clients cap (default 20) with LRU eviction.
@@ -14,19 +14,18 @@ import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from fastmcp.server.auth.providers.github import GitHubProvider
 from mcp.server.auth.provider import RegistrationError
 from mcp.shared.auth import OAuthClientInformationFull
 
-from local_mcp_gateway.auth.storage import (
+from mcp_local_oauth_gateway.auth.storage import (
     DCR_LRU_ENTRY,
     JWT_SIGNING_KEY_ENTRY,
     PersistentEncryptedStore,
 )
-from local_mcp_gateway.core import DcrPolicy, RedirectUriRule
-from local_mcp_gateway.defaults import (
+from mcp_local_oauth_gateway.core import DcrPolicy, RedirectUriRule
+from mcp_local_oauth_gateway.defaults import (
     DEFAULT_ALLOWED_REDIRECT_RULES,
     DEFAULT_MAX_CLIENTS,
     DEFAULT_STATE_PATH,

@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from local_mcp_gateway.core import DcrPolicy, OwnerPolicy, RedirectUriRule
-from local_mcp_gateway.defaults import DEFAULT_ALLOWED_REDIRECT_RULES
+from mcp_local_oauth_gateway.core import DcrPolicy, OwnerPolicy, RedirectUriRule
+from mcp_local_oauth_gateway.defaults import DEFAULT_ALLOWED_REDIRECT_RULES
 
 FORBIDDEN_FRAMEWORK_IMPORTS = {"fastmcp", "starlette", "mcp", "httpx", "uvicorn", "PIL", "cryptography"}
 
@@ -19,7 +19,7 @@ FORBIDDEN_FRAMEWORK_IMPORTS = {"fastmcp", "starlette", "mcp", "httpx", "uvicorn"
 @pytest.mark.parametrize("filename", ["core.py", "supervisor.py"])
 def test_core_modules_have_no_framework_dependencies(filename: str) -> None:
     """Given core domain modules, when inspecting imports, then zero framework packages are imported."""
-    pkg_dir = Path(__file__).resolve().parents[2] / "local_mcp_gateway"
+    pkg_dir = Path(__file__).resolve().parents[2] / "mcp_local_oauth_gateway"
 
     imports = _top_level_imports(pkg_dir / filename)
 

@@ -16,10 +16,14 @@ from mcp.shared.auth import OAuthClientInformationFull
 from mcp.types import CallToolResult, ImageContent
 from PIL import Image
 
-from local_mcp_gateway.auth.github import HardenedGitHubProvider
-from local_mcp_gateway.auth.storage import FernetCodec, InMemoryStore, normalize_fernet_key
-from local_mcp_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy, compress_image_bytes
+from mcp_local_oauth_gateway.auth.github import HardenedGitHubProvider
+from mcp_local_oauth_gateway.auth.storage import FernetCodec, InMemoryStore, normalize_fernet_key
+from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.middleware.media import (
+    MediaCompressionMiddleware,
+    MediaCompressionPolicy,
+    compress_image_bytes,
+)
 from tests.conftest import (
     HTTP_BAD_REQUEST,
     HTTP_FORBIDDEN,
@@ -198,7 +202,7 @@ async def test_media_middleware_logs_warning_on_invalid_base64(caplog: pytest.Lo
     async def _next(_ctx: Any) -> CallToolResult:
         return bad_result
 
-    with caplog.at_level(logging.WARNING, logger="local_mcp_gateway.middleware.media"):
+    with caplog.at_level(logging.WARNING, logger="mcp_local_oauth_gateway.middleware.media"):
         out = await middleware.on_call_tool(MiddlewareContext(message=object()), _next)
 
     assert out is bad_result

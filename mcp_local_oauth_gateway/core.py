@@ -19,7 +19,7 @@ IDENTITY_CLAIM_KEYS = ("login", "sub", "email", "preferred_username", "username"
 
 @dataclass(frozen=True, slots=True)
 class OwnerPolicy:
-    """Single-owner authorization policy (ADR-02, spec Section 4).
+    """Single-owner authorization policy.
 
     Denies by default when no owners are configured (fail-closed).
     """
@@ -97,7 +97,7 @@ class RedirectUriRule:
 
 @dataclass(frozen=True, slots=True)
 class DcrPolicy:
-    """Dynamic Client Registration allowlist and LRU eviction policy (ADR-03)."""
+    """Dynamic Client Registration allowlist and LRU eviction policy."""
 
     allowed_rules: tuple[RedirectUriRule, ...]
     max_clients: int = 20
