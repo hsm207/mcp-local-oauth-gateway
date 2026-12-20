@@ -13,7 +13,11 @@ from fastmcp.server.auth import AuthProvider
 from mcp_local_oauth_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
 from mcp_local_oauth_gateway.defaults import DEFAULT_STATE_PATH
 from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
-from mcp_local_oauth_gateway.observability import ObservabilityRecorder, configure_json_logging
+from mcp_local_oauth_gateway.observability import (
+    ObservabilityRecorder,
+    configure_json_logging,
+    configure_otel_tracing,
+)
 from mcp_local_oauth_gateway.supervisor import StdioServerConfig, load_mcp_servers_config
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -29,6 +33,7 @@ def main(argv: list[str] | None = None) -> None:
     config = build_gateway_config(args, servers, parser=parser)
 
     configure_json_logging()
+    configure_otel_tracing()
     recorder = ObservabilityRecorder()
     auth_provider = build_auth_provider(args, config, on_dcr_event=recorder.record_dcr_event)
     app = create_gateway_app(

@@ -66,6 +66,7 @@ flowchart LR
 - **Encrypted state persistence:** Fernet-encrypted `state.json` written atomically via temp file + `os.fdopen` + `os.replace` using a monotonic generation counter and `asyncio.to_thread` flushing.
 - **Child-process environment isolation:** Regression-tested that gateway secrets (`GITHUB_CLIENT_SECRET`, `LOCAL_MCP_GATEWAY_KEY`) do not leak to `stdio` child processes.
 - **Safe logging:** Never logs secrets, tokens, authorization codes, `code_verifier`, or raw artifact capability tokens; emits structured JSON `dcr_reject` and `artifact_*` lifecycle events.
+- **OpenTelemetry tracing (FastMCP / FastAPI pattern):** Core instruments requests with `opentelemetry-api` (W3C `traceparent` propagation, `mcp.request` / `mcp.tools.call` spans, and `trace_id`/`span_id` log correlation; zero-overhead no-op when unconfigured). Install **`mcp-local-oauth-gateway[otel]`** and set `OTEL_EXPORTER_OTLP_ENDPOINT` to export spans over OTLP HTTP (no heavy `grpcio`).
 - **Known trade-off (`/metrics` & `/healthz`):** Both endpoints are unauthenticated. `/metrics` contains no PII or tokens, but `gateway_tool_calls_total{backend,tool}` exposes server and tool names if reachable through your tunnel. Restrict `/metrics` at your reverse proxy or tunnel layer if undesired.
 
 ---

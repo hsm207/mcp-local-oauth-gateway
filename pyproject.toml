@@ -41,6 +41,7 @@ dependencies = [
     "pillow>=10.0",
     "uvicorn>=0.30",
     "starlette>=0.37",
+    "opentelemetry-api>=1.28",
 ]
 
 [project.urls]
@@ -49,6 +50,10 @@ Repository = "https://github.com/hsm207/mcp-local-oauth-gateway"
 Issues = "https://github.com/hsm207/mcp-local-oauth-gateway/issues"
 
 [project.optional-dependencies]
+otel = [
+    "opentelemetry-sdk>=1.28",
+    "opentelemetry-exporter-otlp-proto-http>=1.28",
+]
 dev = [
     "coverage>=7.0",
     "httpx>=0.27",
