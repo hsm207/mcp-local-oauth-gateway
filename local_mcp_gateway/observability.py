@@ -187,8 +187,10 @@ class ObservabilityRecorder:
             self.metrics.inc_subprocess_restart(backend)
         self._log(logging.INFO, f"subprocess_{event}", backend=backend, **(details or {}))
 
-    def record_dcr_event(self, event: str, *, client_id: str) -> None:
-        self._log(logging.INFO, f"dcr_{event}", client_id=client_id)
+    def record_dcr_event(self, event: str, *, client_id: str, reason: str | None = None) -> None:
+        level = logging.INFO if reason is None else logging.WARNING
+        extra = {"reason": reason} if reason is not None else {}
+        self._log(level, f"dcr_{event}", client_id=client_id, **extra)
 
     def record_compression(self, bytes_before: int, bytes_after: int) -> None:
         saved = self.metrics.add_compression_saved(bytes_before, bytes_after)

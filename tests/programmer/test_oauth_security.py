@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastmcp import Client
 from fastmcp.server.middleware import MiddlewareContext
+from mcp.server.auth.provider import RegistrationError
 from mcp.shared.auth import OAuthClientInformationFull
 from mcp.types import CallToolResult, ImageContent
 from PIL import Image
@@ -36,7 +37,7 @@ from tests.conftest import (
     perform_oauth_pkce,
 )
 
-GEMINI_REDIRECT_URI = "https://gemini.google.com/oauth/callback"
+GEMINI_REDIRECT_URI = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test"
 SMALL_MAX_CLIENTS = 3
 TTL_SECONDS = 10.0
 
@@ -98,6 +99,20 @@ async def test_dcr_max_clients_lru_eviction_and_callback(tmp_path: Path) -> None
     assert await small_provider.get_client("client-0") is None
     assert await small_provider.get_client("client-1") is not None
     assert {("evict", "client-0"), ("register", "client-3")} <= set(events)
+
+
+@pytest.mark.asyncio
+async def test_dcr_rejection_emits_reject_event_with_reason(tmp_path: Path) -> None:
+    """Given a disallowed redirect URI, when register_client fails, then reject event includes reason."""
+    events: list[tuple[str, str, str | None]] = []
+    opts = ProviderOptions(on_dcr_event=lambda ev, *, client_id, reason=None: events.append((ev, client_id, reason)))
+    client = OAuthClientInformationFull(client_id="bad-1", redirect_uris=["https://evil.example/cb"])
+
+    with pytest.raises(RegistrationError):
+        await make_provider(tmp_path, opts).register_client(client)
+
+    assert events[0][:2] == ("reject", "bad-1")
+    assert "not in the gateway allowlist" in (events[0][2] or "")
 
 
 @pytest.mark.asyncio
