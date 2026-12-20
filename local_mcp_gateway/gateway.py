@@ -24,12 +24,20 @@ from starlette.routing import Route
 
 from local_mcp_gateway.core import RateLimiter, RateLimitPolicy
 from local_mcp_gateway.defaults import (
+    DEFAULT_ARTIFACT_TTL_SECONDS,
     DEFAULT_DCR_RATE_LIMIT_PER_MIN,
     DEFAULT_DCR_RATE_WINDOW_SECONDS,
+    DEFAULT_MAX_ARTIFACTS,
     DEFAULT_MAX_CLIENTS,
     DEFAULT_MEDIA_THRESHOLD_BYTES,
     DEFAULT_READINESS_TIMEOUT_SECONDS,
     DEFAULT_STATE_PATH,
+)
+from local_mcp_gateway.middleware.artifacts import (
+    ArtifactPolicy,
+    ImageArtifactLinkMiddleware,
+    ImageArtifactStore,
+    build_artifact_response,
 )
 from local_mcp_gateway.middleware.authz import OwnerAuthzOptions, OwnerOnlyMiddleware
 from local_mcp_gateway.middleware.media import MediaCompressionMiddleware, MediaCompressionPolicy
@@ -69,6 +77,9 @@ class GatewayConfig:
     max_clients: int = DEFAULT_MAX_CLIENTS
     media_threshold_bytes: int = DEFAULT_MEDIA_THRESHOLD_BYTES
     enable_media_compression: bool = True
+    expose_image_urls: bool = False
+    artifact_ttl_seconds: int = DEFAULT_ARTIFACT_TTL_SECONDS
+    max_artifacts: int = DEFAULT_MAX_ARTIFACTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +92,7 @@ class GatewayRuntimeOptions:
     observability: ObservabilityRecorder | None = None
     readiness_probes: dict[str, ReadinessProbe] | None = None
     readiness_timeout_seconds: float = DEFAULT_READINESS_TIMEOUT_SECONDS
+    artifact_store: ImageArtifactStore | None = None
 
 
 def create_gateway_app(
@@ -91,6 +103,7 @@ def create_gateway_app(
     opts = options if options is not None else GatewayRuntimeOptions()
     recorder = opts.observability if opts.observability is not None else ObservabilityRecorder()
     factories = _resolve_factories(config, opts.client_factories)
+    artifact_store = _resolve_artifact_store(config, opts.artifact_store, recorder)
     resolved_opts = GatewayRuntimeOptions(
         auth_provider=opts.auth_provider,
         client_factories=factories,
@@ -98,6 +111,7 @@ def create_gateway_app(
         observability=recorder,
         readiness_probes=opts.readiness_probes,
         readiness_timeout_seconds=opts.readiness_timeout_seconds,
+        artifact_store=artifact_store,
     )
     mcp = create_gateway_server(config, resolved_opts)
     extra_middleware = _build_middleware(config, tuple(factories.keys()), resolved_opts)
@@ -123,6 +137,7 @@ def create_gateway_server(
     """Create the FastMCP proxy server aggregating namespaced upstream providers."""
     opts = options if options is not None else GatewayRuntimeOptions()
     mcp = FastMCP(name=config.name, auth=opts.auth_provider)
+    artifact_store = _resolve_artifact_store(config, opts.artifact_store, opts.observability)
     if config.enable_media_compression:
         mcp.add_middleware(
             MediaCompressionMiddleware(
@@ -130,6 +145,8 @@ def create_gateway_server(
                 on_compressed=opts.observability.record_compression if opts.observability else None,
             )
         )
+    if artifact_store is not None:
+        mcp.add_middleware(ImageArtifactLinkMiddleware(store=artifact_store, public_url=config.public_url))
     for server_name, factory in _resolve_factories(config, opts.client_factories).items():
         mcp.add_provider(ProxyProvider(factory), namespace=server_name)
     return mcp
@@ -148,6 +165,23 @@ def make_stdio_client_factory(server_cfg: StdioServerConfig) -> ClientFactory:
         return Client(transport)
 
     return _factory
+
+
+def _resolve_artifact_store(
+    config: GatewayConfig,
+    artifact_store: ImageArtifactStore | None,
+    recorder: ObservabilityRecorder | None = None,
+) -> ImageArtifactStore | None:
+    if artifact_store is not None:
+        return artifact_store
+    if not config.expose_image_urls:
+        return None
+    policy = ArtifactPolicy(
+        ttl_seconds=config.artifact_ttl_seconds,
+        max_artifacts=config.max_artifacts,
+    )
+    on_event = recorder.record_artifact_event if recorder is not None else None
+    return ImageArtifactStore(policy=policy, on_event=on_event)
 
 
 def _resolve_factories(
@@ -218,6 +252,13 @@ def _register_operational_routes(
 
     app.routes.insert(0, Route("/metrics", endpoint=_metrics_endpoint, methods=["GET"]))
     app.routes.insert(0, Route("/healthz", endpoint=_healthz_endpoint, methods=["GET"]))
+    if opts.artifact_store is not None:
+        store = opts.artifact_store
+
+        async def _artifact_endpoint(request: Request) -> Response:
+            return build_artifact_response(store, request.path_params["artifact_id"])
+
+        app.routes.insert(0, Route("/artifacts/{artifact_id}", endpoint=_artifact_endpoint, methods=["GET"]))
 
 
 def _default_probe(factory: ClientFactory) -> ReadinessProbe:

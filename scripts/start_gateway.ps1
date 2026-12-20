@@ -37,9 +37,15 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "Gateway executable not found at '$exe'. Run: uv pip install --python .venv/Scripts/python.exe -e '.[dev]'"
 }
 
-& $exe `
-    --public-url $env:PUBLIC_URL `
-    --host $gatewayHost `
-    --port $gatewayPort `
-    --config $env:GATEWAY_CONFIG `
-    --owner $env:GATEWAY_OWNER
+$gatewayArgs = @(
+    "--public-url", $env:PUBLIC_URL,
+    "--host", $gatewayHost,
+    "--port", $gatewayPort,
+    "--config", $env:GATEWAY_CONFIG,
+    "--owner", $env:GATEWAY_OWNER
+)
+if ($env:EXPOSE_IMAGE_URLS -match '^(1|true|yes)$') {
+    $gatewayArgs += "--expose-image-urls"
+}
+
+& $exe @gatewayArgs

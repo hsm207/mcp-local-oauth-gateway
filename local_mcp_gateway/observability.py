@@ -101,6 +101,7 @@ class GatewayMetrics:
         self._tool_calls: Counter[tuple[str, str]] = Counter()
         self._auth_failures: Counter[str] = Counter()
         self._subprocess_restarts: Counter[str] = Counter()
+        self._artifact_events: Counter[tuple[str, str]] = Counter()
         self._compression_bytes_saved: int = 0
 
     def inc_request(self, route: str, status: int) -> None:
@@ -118,6 +119,10 @@ class GatewayMetrics:
     def inc_subprocess_restart(self, backend: str) -> None:
         with self._lock:
             self._subprocess_restarts[backend] += 1
+
+    def inc_artifact_event(self, event: str, reason: str = "ok") -> None:
+        with self._lock:
+            self._artifact_events[(event, reason)] += 1
 
     def add_compression_saved(self, bytes_before: int, bytes_after: int) -> int:
         saved = max(0, bytes_before - bytes_after)
@@ -152,6 +157,11 @@ class GatewayMetrics:
                     "gateway_compression_bytes_saved_total",
                     "Total bytes saved by image compression.",
                     [({}, self._compression_bytes_saved)],
+                ),
+                _render_counter_section(
+                    "gateway_artifact_events_total",
+                    "Total ephemeral image artifact lifecycle events.",
+                    [({"event": ev, "reason": r}, c) for (ev, r), c in sorted(self._artifact_events.items())],
                 ),
             ]
         return "\n".join(line for section in sections for line in section) + "\n"
@@ -201,6 +211,17 @@ class ObservabilityRecorder:
             bytes_after=bytes_after,
             bytes_saved=saved,
         )
+
+    def record_artifact_event(
+        self,
+        event: str,
+        *,
+        reason: str = "ok",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        self.metrics.inc_artifact_event(event, reason)
+        level = logging.WARNING if event == "miss" else logging.INFO
+        self._log(level, f"artifact_{event}", reason=reason, **(details or {}))
 
     def _log(self, level: int, event: str, **fields: Any) -> None:
         req_id = current_request_id.get()
