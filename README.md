@@ -28,6 +28,12 @@ Use your local `stdio` MCP servers from cloud AI apps over Streamable HTTP. Only
 
 ---
 
+## How This Differs
+
+Most MCP OAuth gateways expect a Linux server, Docker, Traefik, Redis, or Kubernetes, and proxy HTTP endpoints you already run. `mcp-local-oauth-gateway` runs on a personal machine with one `uvx` command, spawns local `stdio` servers from `mcpServers.json`, and keeps its state in an encrypted local file. It works live with ChatGPT (Client ID Metadata Documents, or CIMD), Meta Muse (Dynamic Client Registration, or DCR), and Gemini (DCR plus `--expose-image-urls`).
+
+---
+
 ## Quickstart
 
 1. Get a public HTTPS URL for your machine (see the [Tailscale Funnel guide](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md)).
