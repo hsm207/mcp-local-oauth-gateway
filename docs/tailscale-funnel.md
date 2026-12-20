@@ -122,8 +122,8 @@ To disable the proxy, run: tailscale funnel --https=443 off
    - **Windows gotcha:** In `mcp.json`, use the full `npx.cmd` path (e.g. `C:\Program Files\nodejs\npx.cmd`) rather than bare `npx`.
 4. Launch the gateway with the helper script:
 
-```powershell
-pwsh -File scripts\start_gateway.ps1
+```bash
+uv run python scripts/start_gateway.py
 ```
 
 5. Verify public HTTPS discovery and the unauthenticated `401` gate:

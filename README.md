@@ -63,12 +63,12 @@ uv sync --extra dev
 ```
 
 ### 3. Run the Gateway
-Create a GitHub OAuth App (callback URL: `<PUBLIC_URL>/auth/callback`), then either use the `.env` helper script (Windows PowerShell):
+Create a GitHub OAuth App (callback URL: `<PUBLIC_URL>/auth/callback`), then either use the cross-platform `.env` helper script:
 
-```powershell
-Copy-Item .env.example .env
+```bash
+cp .env.example .env
 # Fill in GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, PUBLIC_URL, GATEWAY_CONFIG, GATEWAY_OWNER
-pwsh -File scripts\start_gateway.ps1
+uv run python scripts/start_gateway.py
 ```
 
 Or export credentials manually and launch via `uv`:
