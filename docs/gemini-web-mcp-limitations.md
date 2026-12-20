@@ -28,8 +28,8 @@ Google's hosted MCP bridge currently flattens the MCP `tools/call` `content[]` a
 | `everything_get-resource-links` | `['text', 'resource_link', 'resource_link', ...]` | `"Here are 3 resource links to resources available in this server:"` | All `resource_link` blocks |
 | `everything_gzip-file-as-resource` | `['resource_link']` (zero `text` blocks) | `{}` (empty object) | Entire `resource_link` block |
 
-### Impact on ADR-07 & Blender 5.1+ Workflows
-- `local-mcp-gateway`'s `MediaCompressionMiddleware` (ADR-07) **is spec-compliant** and delivers both untouched small PNGs and compressed JPEGs cleanly over `/mcp` (verified in Tier 2 tests, our direct ASGI probe, and live in MCP Inspector).
+### Impact on Image Compression & Visual Workflows
+- `mcp-local-oauth-gateway`'s `MediaCompressionMiddleware` **is spec-compliant** and delivers both untouched small PNGs and compressed JPEGs cleanly over `/mcp` (verified in integration tests, our direct ASGI probe, and live in MCP Inspector).
 - Even in **Gemini Tasks**, native `ImageContent` blocks are dropped as a blanket `type: "image"` filter (confirmed with `blender_get_screenshot_of_area_as_image` returning `{}` both at full resolution and with `size_limit_in_bytes=15000`).
 
 ### Verified Workaround (`--expose-image-urls`, 2026-12-20)
@@ -83,4 +83,4 @@ When registering via `POST /register` (RFC 7591), Google Gemini Custom Connected
 - `https://oauth-redirect-sandbox.googleusercontent.com/r/...` and `/a/...`
 - `https://oauth-redirect-test.googleusercontent.com/r/...` and `/a/...`
 
-All three hosts are allowlisted by default in `local_mcp_gateway/defaults.py`.
+All three hosts are allowlisted by default in `mcp_local_oauth_gateway/defaults.py`.

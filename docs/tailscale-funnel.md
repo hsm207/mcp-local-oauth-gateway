@@ -2,7 +2,7 @@
 
 Step-by-step guide for exposing `mcp-local-oauth-gateway` over a free, static HTTPS URL using **Tailscale Funnel** — no custom domain and no 40 req/min rate cap.
 
-> **Security invariant:** The gateway binds strictly to loopback (`127.0.0.1:9191`). Tailscale Funnel acts purely as an encrypted ingress pipe (ADR-05) forwarding public HTTPS traffic on port `443` to `127.0.0.1:9191`. Run both only during active sessions.
+> **Security invariant:** The gateway binds strictly to loopback (`127.0.0.1:9191`). Tailscale Funnel acts purely as an encrypted ingress pipe forwarding public HTTPS traffic on port `443` to `127.0.0.1:9191`. Run both only during active sessions.
 
 ---
 
@@ -15,7 +15,7 @@ Step-by-step guide for exposing `mcp-local-oauth-gateway` over a free, static HT
 | 3 | Enable MagicDNS, HTTPS certs, and Funnel in admin console | Verified |
 | 4 | Start Funnel forwarding `443` → `127.0.0.1:9191` | Verified |
 | 5 | Run gateway with `--public-url` + GitHub OAuth App | Verified (`/.well-known` 200, unauth `/mcp` 401 over HTTPS) |
-| 6 | Smoke-test with `@modelcontextprotocol/inspector` (Tier 3) | Verified (23 `everything_*` tools, `everything_echo` → `Echo: tier3-ok`) |
+| 6 | Smoke-test with `@modelcontextprotocol/inspector` | Verified (23 `everything_*` tools, `everything_echo` → `Echo: ok`) |
 
 ---
 
@@ -63,7 +63,7 @@ What to expect right after a fresh login:
 
 ## Step 3: Enable MagicDNS, HTTPS Certificates, and Funnel
 
-1. **(Optional, recommended for privacy)** In the Tailscale admin console → **Machines**, rename your device to something generic (e.g. `mcp-gw`), because Let's Encrypt certificates are logged in public Certificate Transparency logs.
+1. **(Optional, recommended for privacy)** In the Tailscale admin console → **Machines**, rename your device to something generic (e.g. `my-gateway`), because Let's Encrypt certificates are logged in public Certificate Transparency logs.
 2. Go to **DNS** → confirm **MagicDNS** is on → click **Enable HTTPS** under *HTTPS Certificates*.
 3. Funnel requires the `funnel` attribute in your tailnet ACLs (Tailscale prompts you automatically with a one-click link the first time you run `tailscale funnel 9191`, or you can enable it under **Access controls**).
 
@@ -138,7 +138,7 @@ curl -X POST https://<node>.<tailnet>.ts.net/mcp -H "Content-Type: application/j
 
 ---
 
-## Step 6: Smoke-Test with MCP Inspector (Tier 3)
+## Step 6: Smoke-Test with MCP Inspector
 
 Run `@modelcontextprotocol/inspector` pointed at `https://<node>.<tailnet>.ts.net/mcp`:
 

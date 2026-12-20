@@ -1,69 +1,40 @@
 # `mcp-local-oauth-gateway`
 
-A local-first, single-owner Python gateway that bridges local stdio **Model Context Protocol (MCP)** servers (e.g. Blender 5.1+, `@modelcontextprotocol/server-everything`) to cloud-hosted **Remote AI Clients** (e.g. Google Gemini Custom Connectors) over Streamable HTTP — hardened with **OAuth 2.1 + PKCE**, GitHub identity verification, strict Dynamic Client Registration (DCR) guardrails, and encrypted persistence.
+Expose any local `stdio` **Model Context Protocol (MCP)** server to remote cloud AI clients over Streamable HTTP — protected by single-owner **OAuth 2.1 + PKCE**, strict Dynamic Client Registration (DCR) guardrails, and encrypted state persistence.
 
-**Zero Docker · Zero Redis · Zero domains required · GNU AGPLv3**
-
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-    C["Remote AI Client<br/>(Gemini / MCP Inspector)"] -->|"HTTPS Tunnel"| G["local-mcp-gateway<br/>(127.0.0.1:9191)"]
-    G -->|"OAuth 2.1 + PKCE"| GH["GitHub OAuth IdP"]
-    G -->|"Owner-only /mcp"| P["Namespaced ProxyProvider<br/>(+ Media Compression >250 KB)"]
-    P -->|"stdio"| U["Upstream MCP Server<br/>(Blender 5.1+, server-everything)"]
-    G -->|"JSON logs /metrics /healthz"| O["Observability"]
-```
-
-### Bounded Contexts & Ubiquitous Language
-- **Owner** — The single authorized human identity (configured via `--owner`, deny-by-default).
-- **Remote AI Client** — Cloud AI client discovering `/.well-known/oauth-authorization-server` and registering via `POST /register`.
-- **Upstream MCP Server** — Local stdio MCP server the Owner already has working locally before exposing it.
-- **Client Onboarding & Access Controlling *(Core)*** — Exact URI-parsed DCR allowlist, 20-client LRU eviction, `10 req/min per IP` rate limiting with exponential backoff, and fail-closed `401`/`403` authorization.
-- **Tool Request Proxying *(Supporting)*** — Namespaced forwarding (`<server>_<tool>`), fail-fast on unreachable upstream (no hidden retries), and internal media compression policy (`>250 KB`, JPEG quality `80`, max `1600px`, strictly-smaller guard, never mutating shared content lists).
-- **Observability Recording *(Supporting)*** — Correlated `X-Request-ID`, structured JSON logs, Prometheus `/metrics`, and concurrent `/healthz` readiness probes (`5.0s` default timeout).
+**Zero Docker · Zero Redis · Zero custom domains · Cross-platform · 99%+ line & branch coverage · GNU AGPLv3**
 
 ---
 
-## Security Invariants & Honest Trade-Offs
+## Why It Exists
 
-- **Loopback-only binding:** Refuses non-loopback `--host` values (must be `127.0.0.1`, `localhost`, or `::1`).
-- **Deny-by-default single-owner auth:** `--owner` is required; an empty allowlist denies everyone.
-- **Exact redirect-URI parsing:** Rejects userinfo tricks (e.g. `http://localhost:8080@evil.com/callback`) and empty `redirect_uris`.
-- **DCR DoS protection:** `POST /register` enforces **10 req/min per IP** with exponential backoff (`429` + `Retry-After`), paired with **LRU eviction at 20 clients** (to prevent permanent lockout via hard-refuse).
-- **Encrypted state persistence:** Fernet-encrypted `state.json` written atomically via temp file + `os.fdopen` + `os.replace`, with a lock-protected monotonic generation counter and `asyncio.to_thread` flushing so async handlers never block the event loop.
-- **DCR redirect allowlist & observability:** `DEFAULT_ALLOWED_REDIRECT_RULES` contains only the **5 empirically verified hosts** (`localhost`, `127.0.0.1`, and `oauth-redirect`, `oauth-redirect-sandbox`, `oauth-redirect-test` `.googleusercontent.com`). Rejected registrations emit a secret-free `dcr_reject` WARNING log with `reason`.
-- **Child-process environment isolation:** Verified via regression test that the MCP SDK's `get_default_environment()` allowlist prevents gateway secrets (`GITHUB_CLIENT_SECRET`, `LOCAL_MCP_GATEWAY_KEY`) from leaking to stdio child servers.
-- **Opt-in ephemeral image capability URLs (`--expose-image-urls`):** For clients whose MCP bridge strips inline `ImageContent` blocks (e.g. Gemini Web App), appends a JSON `TextContent` block pointing to `GET /artifacts/<256-bit-token>.<ext>` (`300s` TTL, `32`-item LRU cap, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, strict image MIME allowlist, token-free `artifact_*` observability events). Disabled by default so no extra unauthenticated route is exposed unless opted in.
-- **Safe logging:** Never logs `client_secret`, `code_verifier`, authorization codes, or tokens; truncates untrusted raw `redirect_uri` values.
-- **Known trade-off (`/metrics` & `/healthz`):** Both operational endpoints are currently unauthenticated. `/metrics` contains no PII or tokens, **but `gateway_tool_calls_total{backend,tool}` exposes local server and tool names** if reachable through your tunnel. Consider restricting `/metrics` to non-tunnel / loopback requests at your reverse proxy or tunnel layer.
-- **Upstream lifecycle boundary:** Ensuring an `Upstream MCP Server` runs cleanly locally is the Owner's responsibility. Runtime calls delegate stdio transport to FastMCP's `ProxyProvider` and fail fast on disconnect; `local_mcp_gateway/supervisor.py` remains available as a standalone cross-platform config/supervision utility.
+1. **Local `stdio` MCP servers are invisible to cloud AI clients.**  
+   Many MCP servers run locally over `stdio` on your machine, while hosted AI apps only speak remote HTTPS with OAuth 2.1. `mcp-local-oauth-gateway` bridges your existing `mcpServers.json` over Streamable HTTP with one command.
+2. **Raw tunnels are a security nightmare.**  
+   Pointing a public tunnel directly at a local MCP server lets anyone who discovers the URL invoke your tools. This gateway binds strictly to loopback, enforces deny-by-default single-owner GitHub OAuth 2.1 + PKCE, exact redirect-URI parsing, per-IP DCR rate limiting (`10 req/min` + exponential backoff), and LRU-bounded client registration (`20` clients).
+3. **Some remote MCP bridges strip inline `ImageContent` blocks.**  
+   When a cloud client drops tool-returned screenshots (observed on Gemini Web App), the opt-in `--expose-image-urls` flag preserves the original `ImageContent` untouched and appends a short-lived, 256-bit unguessable `/artifacts/<token>.<ext>` URL (`300s` TTL, `32`-item LRU cap, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`). Sandboxed clients with outbound HTTPS (such as Gemini Tasks) can fetch full-resolution images cleanly.
 
 ---
 
-## Quickstart
+## Quickstart (`uvx`)
 
-### 1. Install (with `uv`)
+1. Create a **GitHub OAuth App** with callback URL `<PUBLIC_URL>/auth/callback`.
+2. Export your credentials and launch against any standard `mcpServers.json`:
+
 ```bash
-uv sync --extra dev
+export GITHUB_CLIENT_ID="your-client-id"
+export GITHUB_CLIENT_SECRET="your-client-secret"
+
+uvx mcp-local-oauth-gateway \
+  --public-url https://your-node.your-tailnet.ts.net \
+  --config mcpServers.json \
+  --owner your-github-login
 ```
 
-### 2. Configure `mcpServers.json`
-```json
-{
-  "mcpServers": {
-    "everything": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-everything", "stdio"]
-    }
-  }
-}
-```
+Pass `--expose-image-urls` if your remote AI client strips inline `ImageContent` blocks and supports outbound HTTPS fetches.
 
-### 3. Run the Gateway
-Create a GitHub OAuth App (callback URL: `<PUBLIC_URL>/auth/callback`), then either use the cross-platform `.env` helper script:
+### Local `.env` Launcher (From Repo Clone)
 
 ```bash
 cp .env.example .env
@@ -71,52 +42,79 @@ cp .env.example .env
 uv run python scripts/start_gateway.py
 ```
 
-Or export credentials manually and launch via `uv`:
+---
 
-```bash
-export GITHUB_CLIENT_ID="your-client-id"
-export GITHUB_CLIENT_SECRET="your-client-secret"
+## Architecture
 
-uv run local-mcp-gateway \
-  --public-url https://your-static-tunnel.example.com \
-  --config mcpServers.json \
-  --owner your-github-login
+```mermaid
+flowchart LR
+    C["Remote AI Client"] -->|"HTTPS Tunnel"| G["mcp-local-oauth-gateway<br/>(127.0.0.1:9191)"]
+    G -->|"OAuth 2.1 + PKCE"| GH["GitHub OAuth IdP"]
+    G -->|"Owner-only /mcp"| P["Namespaced ProxyProvider<br/>(+ Media Compression & Artifact URLs)"]
+    P -->|"stdio"| U["Upstream MCP Server"]
+    G -->|"JSON logs /metrics /healthz"| O["Observability"]
 ```
-
-For full free static-HTTPS setup with Tailscale Funnel, see [docs/tailscale-funnel.md](docs/tailscale-funnel.md). For official Blender Lab MCP setup, see [docs/blender-mcp.md](docs/blender-mcp.md).
 
 ---
 
-## Development & Verification
+## Security Invariants & Trade-Offs
+
+- **Loopback-only binding:** Refuses non-loopback `--host` values (`127.0.0.1`, `localhost`, or `::1`).
+- **Deny-by-default single-owner auth:** `--owner` is required; an empty allowlist denies everyone.
+- **Exact redirect-URI parsing:** Rejects userinfo tricks (e.g. `http://localhost:8080@evil.com/callback`) and empty `redirect_uris`. Default allowlist covers only the 5 empirically verified hosts (`localhost`, `127.0.0.1`, and `oauth-redirect`, `oauth-redirect-sandbox`, `oauth-redirect-test` `.googleusercontent.com`).
+- **DCR DoS protection:** `POST /register` enforces `10 req/min` per IP with exponential backoff (`429` + `Retry-After`) and LRU eviction at `20` clients.
+- **Encrypted state persistence:** Fernet-encrypted `state.json` written atomically via temp file + `os.fdopen` + `os.replace` using a monotonic generation counter and `asyncio.to_thread` flushing.
+- **Child-process environment isolation:** Regression-tested that gateway secrets (`GITHUB_CLIENT_SECRET`, `LOCAL_MCP_GATEWAY_KEY`) do not leak to `stdio` child processes.
+- **Safe logging:** Never logs secrets, tokens, authorization codes, `code_verifier`, or raw artifact capability tokens; emits structured JSON `dcr_reject` and `artifact_*` lifecycle events.
+- **Known trade-off (`/metrics` & `/healthz`):** Both endpoints are unauthenticated. `/metrics` contains no PII or tokens, but `gateway_tool_calls_total{backend,tool}` exposes server and tool names if reachable through your tunnel. Restrict `/metrics` at your reverse proxy or tunnel layer if undesired.
+
+---
+
+## Guides & Compatibility
+
+- **[Tailscale Funnel Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md)** — free static HTTPS URL without a custom domain or tight rate caps.
+- **[Official Blender Lab MCP Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/blender-mcp.md)** — example integration verified end-to-end with live viewport screenshots.
+- **[Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md)** — empirical matrix covering Chat vs. Tasks, DCR behavior, and `--expose-image-urls`.
+
+---
+
+## Verification
+
+- **Unit & security tests:** In-memory ASGI OAuth 2.1 + PKCE, DCR allowlist, LRU eviction, rate limiting, storage concurrency, artifact capability URLs, and boundary checks.
+- **Live `stdio` integration:** Proxying `@modelcontextprotocol/server-everything`, image compression, child-env isolation, and real CLI subprocess E2E.
+- **Live HTTPS tunnel & inspector:** Verified with Tailscale Funnel + `@modelcontextprotocol/inspector` (GitHub OAuth 2.1 + PKCE, tool execution, and inline `image/png` rendering).
+- **Live cloud client:** Verified with Gemini Apps Developer Mode (Gemini Chat + Gemini Tasks with full-resolution `--expose-image-urls` image fetch).
+
+---
+
+## Development
 
 ```bash
-# Run full test suite with branch coverage (no omissions / no pragma: no cover)
+uv sync --extra dev
+
+# Tests + branch coverage (enforces >= 99% combined in pyproject.toml)
 uv run coverage run -m pytest
 uv run coverage report
 
-# Measure AST test-to-production code ratios
+# Measure AST test-to-production ratios
 uv run python scripts/code_ratio.py
 
-# Build wheel & sdist
+# Lint / format
+uv run ruff format --check mcp_local_oauth_gateway tests scripts
+uv run ruff check mcp_local_oauth_gateway tests scripts
+
+# Build sdist & wheel
 uv build
 ```
 
-A Ruff formatter pre-commit hook lives in `.githooks/pre-commit`:
+Enable the Ruff formatter pre-commit hook:
+
 ```bash
 git config core.hooksPath .githooks
 ```
 
 ---
 
-## Verification Tiers
-
-- **Tier 1 (Unit & Security):** In-memory ASGI security, OAuth 2.1 + PKCE, DCR allowlist, LRU eviction, rate limiting, storage concurrency, and Clean Architecture boundary tests.
-- **Tier 2 (Integration):** Live stdio proxy against `@modelcontextprotocol/server-everything`, image compression, and real CLI subprocess E2E.
-- **Tier 3 (Verified — Tailscale Funnel + MCP Inspector):** Connected `@modelcontextprotocol/inspector` over live HTTPS (`https://<node>.<tailnet>.ts.net/mcp`), completing GitHub OAuth 2.1 + PKCE, executing `server-everything` (`23` tools, `everything_echo` → `Echo: tier3-ok`), and verifying **official Blender Lab MCP** (`26` tools, `blender_get_screenshot_of_area_as_image` rendering live `image/png` viewport screenshots intact). See [docs/tailscale-funnel.md](docs/tailscale-funnel.md) and [docs/blender-mcp.md](docs/blender-mcp.md).
-- **Tier 4 (Verified — Gemini Apps Developer Mode):** Connected live in `https://gemini.google.com/devmode` (`23` `everything_*` tools synced; `14/22` called tools succeeded, `everything_get-env` skipped). Captured Google's real DCR payload (`6` redirect URIs across `3` `.googleusercontent.com` hosts) and documented host-bridge limitations (non-text block stripping and undeclared bidirectional capabilities) in [docs/gemini-web-mcp-limitations.md](docs/gemini-web-mcp-limitations.md).
-
----
-
 ## License
 
-Licensed under the **GNU AGPLv3** — see [LICENSE](LICENSE).
+Licensed under the **GNU AGPLv3** — see [LICENSE](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE).
