@@ -12,13 +12,17 @@ build/
 .coverage
 htmlcov/
 
-# Gateway runtime state
+# Gateway runtime state & local secrets
 .local-mcp-gateway/
+.env
+.env.*
+!.env.example
 
 # Backup bundles
 *.bundle
 
 # VM home directory & session-input artifacts
+HANDOVER.md
 upload/
 code-critique-20261215.md
 tdd-verdict-20261215.md
