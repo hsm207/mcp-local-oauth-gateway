@@ -57,6 +57,7 @@ def test_owner_policy_empty_allowlist_denies_by_default() -> None:
         ("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-example", True),
         ("https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-example", True),
         ("https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-example", True),
+        ("https://agent.meta.ai/api/hatch/oauth/callback", True),
         ("https://gemini.google.com/oauth/cb", False),
         ("http://localhost:8080@evil.com/callback", False),
         ("http://localhost:8080.evil.com/callback", False),
