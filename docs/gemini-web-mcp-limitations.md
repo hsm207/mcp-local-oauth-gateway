@@ -84,3 +84,14 @@ When registering via `POST /register` (RFC 7591), Google Gemini Custom Connected
 - `https://oauth-redirect-test.googleusercontent.com/r/...` and `/a/...`
 
 All three hosts are allowlisted by default in `mcp_local_oauth_gateway/defaults.py`.
+
+---
+
+## 5. Long-Chat Context Compression Drops Custom MCP Connectors
+
+**Observed Date:** 2026-12-21
+
+During a long Blender session, Gemini's background context compression silently detached the custom MCP connector. Gemini then reported that its connection to Blender had dropped even though `mcp-local-oauth-gateway` remained healthy and continued serving `tools/list` (`200 OK`).
+
+- **Symptom:** Gemini says it cannot reach the connected app or that the integration tool is unavailable mid-conversation.
+- **Workaround:** Start a fresh chat to re-attach the custom MCP connector cleanly. Your local gateway and OAuth session do not need to be restarted.
