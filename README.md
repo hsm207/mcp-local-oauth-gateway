@@ -34,6 +34,8 @@ flowchart LR
 - **Exact redirect-URI parsing:** Rejects userinfo tricks (e.g. `http://localhost:8080@evil.com/callback`) and empty `redirect_uris`.
 - **DCR DoS protection:** `POST /register` enforces **10 req/min per IP** with exponential backoff (`429` + `Retry-After`), paired with **LRU eviction at 20 clients** (to prevent permanent lockout via hard-refuse).
 - **Encrypted state persistence:** Fernet-encrypted `state.json` written atomically via temp file + `os.fdopen` + `os.replace`, with a lock-protected monotonic generation counter and `asyncio.to_thread` flushing so async handlers never block the event loop.
+- **DCR redirect allowlist & observability:** `DEFAULT_ALLOWED_REDIRECT_RULES` contains only the **5 empirically verified hosts** (`localhost`, `127.0.0.1`, and `oauth-redirect`, `oauth-redirect-sandbox`, `oauth-redirect-test` `.googleusercontent.com`). Rejected registrations emit a secret-free `dcr_reject` WARNING log with `reason`.
+- **Child-process environment isolation:** Verified via regression test that the MCP SDK's `get_default_environment()` allowlist prevents gateway secrets (`GITHUB_CLIENT_SECRET`, `LOCAL_MCP_GATEWAY_KEY`) from leaking to stdio child servers.
 - **Safe logging:** Never logs `client_secret`, `code_verifier`, authorization codes, or tokens; truncates untrusted raw `redirect_uri` values.
 - **Known trade-off (`/metrics` & `/healthz`):** Both operational endpoints are currently unauthenticated. `/metrics` contains no PII or tokens, **but `gateway_tool_calls_total{backend,tool}` exposes local server and tool names** if reachable through your tunnel. Consider restricting `/metrics` to non-tunnel / loopback requests at your reverse proxy or tunnel layer.
 - **Upstream lifecycle boundary:** Ensuring an `Upstream MCP Server` runs cleanly locally is the Owner's responsibility. Runtime calls delegate stdio transport to FastMCP's `ProxyProvider` and fail fast on disconnect; `local_mcp_gateway/supervisor.py` remains available as a standalone cross-platform config/supervision utility.
@@ -60,7 +62,15 @@ uv sync --extra dev
 ```
 
 ### 3. Run the Gateway
-Create a GitHub OAuth App (callback URL: `<PUBLIC_URL>/auth/callback`), export its credentials, and start the gateway:
+Create a GitHub OAuth App (callback URL: `<PUBLIC_URL>/auth/callback`), then either use the `.env` helper script (Windows PowerShell):
+
+```powershell
+Copy-Item .env.example .env
+# Fill in GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, PUBLIC_URL, GATEWAY_CONFIG, GATEWAY_OWNER
+pwsh -File scripts\start_gateway.ps1
+```
+
+Or export credentials manually and launch via `uv`:
 
 ```bash
 export GITHUB_CLIENT_ID="your-client-id"
@@ -71,6 +81,8 @@ uv run local-mcp-gateway \
   --config mcpServers.json \
   --owner your-github-login
 ```
+
+For full free static-HTTPS setup with Tailscale Funnel, see [docs/tailscale-funnel.md](docs/tailscale-funnel.md). For official Blender Lab MCP setup, see [docs/blender-mcp.md](docs/blender-mcp.md).
 
 ---
 
@@ -99,8 +111,8 @@ git config core.hooksPath .githooks
 
 - **Tier 1 (Unit & Security):** In-memory ASGI security, OAuth 2.1 + PKCE, DCR allowlist, LRU eviction, rate limiting, storage concurrency, and Clean Architecture boundary tests.
 - **Tier 2 (Integration):** Live stdio proxy against `@modelcontextprotocol/server-everything`, image compression, and real CLI subprocess E2E.
-- **Tier 3 (Pending — requires live tunnel):** Connect `@modelcontextprotocol/inspector` to your live HTTPS tunnel URL and verify `/.well-known` discovery, GitHub OAuth + PKCE login, and interactive tool execution.
-- **Tier 4 (Pending — requires Gemini DevMode):** Stage in Gemini Apps Developer Mode (`server-everything`, then Blender 5.1+).
+- **Tier 3 (Verified — Tailscale Funnel + MCP Inspector):** Connected `@modelcontextprotocol/inspector` over live HTTPS (`https://<node>.<tailnet>.ts.net/mcp`), completing GitHub OAuth 2.1 + PKCE, executing `server-everything` (`23` tools, `everything_echo` → `Echo: tier3-ok`), and verifying **official Blender Lab MCP** (`26` tools, `blender_get_screenshot_of_area_as_image` rendering live `image/png` viewport screenshots intact). See [docs/tailscale-funnel.md](docs/tailscale-funnel.md) and [docs/blender-mcp.md](docs/blender-mcp.md).
+- **Tier 4 (Verified — Gemini Apps Developer Mode):** Connected live in `https://gemini.google.com/devmode` (`23` `everything_*` tools synced; `14/22` called tools succeeded, `everything_get-env` skipped). Captured Google's real DCR payload (`6` redirect URIs across `3` `.googleusercontent.com` hosts) and documented host-bridge limitations (non-text block stripping and undeclared bidirectional capabilities) in [docs/gemini-web-mcp-limitations.md](docs/gemini-web-mcp-limitations.md).
 
 ---
 
