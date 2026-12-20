@@ -29,8 +29,26 @@ Google's hosted MCP bridge currently flattens the MCP `tools/call` `content[]` a
 | `everything_gzip-file-as-resource` | `['resource_link']` (zero `text` blocks) | `{}` (empty object) | Entire `resource_link` block |
 
 ### Impact on ADR-07 & Blender 5.1+ Workflows
-- `local-mcp-gateway`'s `MediaCompressionMiddleware` (ADR-07) **is spec-compliant** and delivers both untouched small PNGs and compressed JPEGs cleanly over `/mcp` (verified in Tier 2 tests and our direct ASGI probe).
-- However, as of **2026-12-20**, Gemini Web's Custom Connected Apps bridge strips `ImageContent` blocks before they reach the model. Until Google maps MCP `image` blocks to multimodal model inputs, Gemini Web cannot directly see tool-returned viewport renders over Custom Connected Apps (whereas MCP Inspector and other multimodal MCP clients receive them intact).
+- `local-mcp-gateway`'s `MediaCompressionMiddleware` (ADR-07) **is spec-compliant** and delivers both untouched small PNGs and compressed JPEGs cleanly over `/mcp` (verified in Tier 2 tests, our direct ASGI probe, and live in MCP Inspector).
+- Even in **Gemini Tasks**, native `ImageContent` blocks are dropped as a blanket `type: "image"` filter (confirmed with `blender_get_screenshot_of_area_as_image` returning `{}` both at full resolution and with `size_limit_in_bytes=15000`).
+
+### Verified Workaround (`--expose-image-urls`, 2026-12-20)
+Start the gateway with **`--expose-image-urls`** (or `EXPOSE_IMAGE_URLS=1` in `.env`). For every `ImageContent` block, `ImageArtifactLinkMiddleware` preserves the original `ImageContent` untouched and appends a JSON `TextContent` block:
+
+```json
+{"image_url": "https://<node>.<tailnet>.ts.net/artifacts/<256-bit-token>.png", "mime_type": "image/png", "bytes": 245164, "expires_in_seconds": 300}
+```
+
+#### Client Mode Comparison
+
+| Client Mode | Native `ImageContent` | `--expose-image-urls` (`image_url` fetch) | Notes |
+| --- | --- | --- | --- |
+| **Gemini Tasks** | Stripped (`{}`) | **Works (full-res PNG)** | Python sandbox has outbound HTTPS; fetched `245,164`-byte `image/png` (`31 s` after store → `artifact_served 200 OK`) and accurately read viewport UI panels, lighting wireframes, and framing |
+| **Gemini Chat** | Stripped (`{}`) | **Not supported** | No Python sandbox or outbound URL-fetching tool; receives the JSON `image_url` text block cleanly but cannot download the PNG (may mistakenly assume no native `image` block was sent) |
+| **MCP Inspector / spec-compliant clients** | **Works intact** | Preserved untouched | Original `ImageContent` is never removed (`[*content, *appended]`) |
+
+- **Security invariants:** Opt-in only (disabled by default), `secrets.token_urlsafe(32)` tokens, strict image MIME allowlist (`png`/`jpg`/`webp`/`gif`), `300s` default TTL, `32`-item LRU cap, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, fail-closed `404` on unknown/expired tokens, and token-free structured JSON lifecycle logs (`artifact_stored`, `artifact_served`, `artifact_miss`, `artifact_evicted` + `gateway_artifact_events_total`).
+- **Gemini Tasks prompt note:** Include *"Check the Local Mcp Gateway tool list"* when switching upstream servers so Tasks refreshes its cached tool list instead of relying on session memory.
 
 ---
 
