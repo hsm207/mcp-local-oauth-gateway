@@ -16,13 +16,22 @@ from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
 from mcp_local_oauth_gateway.gateway import (
     GatewayConfig,
     GatewayRuntimeOptions,
-    _resolve_factories,
     create_gateway_app,
+    make_http_client_factory,
+    make_stdio_client_factory,
 )
 from mcp_local_oauth_gateway.middleware.authz import OwnerOnlyMiddleware
 from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
 from mcp_local_oauth_gateway.supervisor import StdioServerConfig, StreamableHttpServerConfig
-from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, PUBLIC_URL, open_client
+from tests.conftest import (
+    HTTP_FORBIDDEN,
+    HTTP_OK,
+    HTTP_SERVICE_UNAVAILABLE,
+    HTTP_TOO_MANY_REQUESTS,
+    HTTP_UNAUTHORIZED,
+    PUBLIC_URL,
+    open_client,
+)
 
 
 @pytest.mark.asyncio
@@ -78,24 +87,37 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
     assert resp.status_code == HTTP_TOO_MANY_REQUESTS
 
 
-def test_resolve_factories_dispatches_stdio_transport() -> None:
-    """Given a stdio server config, when factories are resolved, then a StdioTransport client is built."""
-    cfg = GatewayConfig(public_url=PUBLIC_URL, servers=(StdioServerConfig(name="local", command="echo"),))
-
-    client = _resolve_factories(cfg, None)["local"]()
+def test_make_stdio_client_factory_builds_stdio_transport() -> None:
+    """Given a stdio server config, when factory runs, then a StdioTransport client is built."""
+    client = make_stdio_client_factory(StdioServerConfig(name="local", command="echo"))()
 
     assert isinstance(client.transport, StdioTransport)
 
 
-def test_resolve_factories_dispatches_streamable_http_transport() -> None:
-    """Given an HTTP server config, when factories are resolved, then StreamableHttpTransport carries url and headers."""
+def test_make_http_client_factory_builds_streamable_http_transport() -> None:
+    """Given an HTTP server config, when factory runs, then StreamableHttpTransport carries url and headers."""
     http_cfg = StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp", headers={"Authorization": "t"})
-    cfg = GatewayConfig(public_url=PUBLIC_URL, servers=(http_cfg,))
 
-    client = _resolve_factories(cfg, None)["web"]()
+    client = make_http_client_factory(http_cfg)()
 
     assert isinstance(client.transport, StreamableHttpTransport)
     assert (str(client.transport.url), client.transport.headers) == (http_cfg.url, http_cfg.headers)
+
+
+@pytest.mark.asyncio
+async def test_gateway_healthz_reports_unreachable_http_upstream() -> None:
+    """Given an unreachable loopback HTTP upstream, when GET /healthz runs, then 503 reports backend error."""
+    cfg = GatewayConfig(
+        public_url=PUBLIC_URL,
+        servers=(StreamableHttpServerConfig(name="web", url="http://127.0.0.1:1/mcp"),),
+    )
+    app = create_gateway_app(cfg, GatewayRuntimeOptions(readiness_timeout_seconds=0.5))
+
+    async with open_client(app) as client:
+        resp = await client.get("/healthz")
+
+    assert resp.status_code == HTTP_SERVICE_UNAVAILABLE
+    assert resp.json()["backends"]["web"]["status"] == "error"
 
 
 async def _ok(_request: Request) -> JSONResponse:
