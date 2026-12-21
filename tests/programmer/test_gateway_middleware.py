@@ -78,27 +78,24 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
     assert resp.status_code == HTTP_TOO_MANY_REQUESTS
 
 
-def test_resolve_factories_dispatches_stdio_and_streamable_http() -> None:
-    """Given stdio and HTTP server configs, when factories are resolved, then matching transports are built."""
-    cfg = GatewayConfig(
-        public_url=PUBLIC_URL,
-        servers=(
-            StdioServerConfig(name="local", command="echo"),
-            StreamableHttpServerConfig(
-                name="web",
-                url="http://127.0.0.1:8931/mcp",
-                headers={"Authorization": "Bearer tok"},
-            ),
-        ),
-    )
+def test_resolve_factories_dispatches_stdio_transport() -> None:
+    """Given a stdio server config, when factories are resolved, then a StdioTransport client is built."""
+    cfg = GatewayConfig(public_url=PUBLIC_URL, servers=(StdioServerConfig(name="local", command="echo"),))
 
-    factories = _resolve_factories(cfg, None)
-    stdio_client, http_client = factories["local"](), factories["web"]()
+    client = _resolve_factories(cfg, None)["local"]()
 
-    assert isinstance(stdio_client.transport, StdioTransport)
-    assert isinstance(http_client.transport, StreamableHttpTransport)
-    assert str(http_client.transport.url) == "http://127.0.0.1:8931/mcp"
-    assert http_client.transport.headers == {"Authorization": "Bearer tok"}
+    assert isinstance(client.transport, StdioTransport)
+
+
+def test_resolve_factories_dispatches_streamable_http_transport() -> None:
+    """Given an HTTP server config, when factories are resolved, then StreamableHttpTransport carries url and headers."""
+    http_cfg = StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp", headers={"Authorization": "t"})
+    cfg = GatewayConfig(public_url=PUBLIC_URL, servers=(http_cfg,))
+
+    client = _resolve_factories(cfg, None)["web"]()
+
+    assert isinstance(client.transport, StreamableHttpTransport)
+    assert (str(client.transport.url), client.transport.headers) == (http_cfg.url, http_cfg.headers)
 
 
 async def _ok(_request: Request) -> JSONResponse:
