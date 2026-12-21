@@ -5,12 +5,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from fastmcp.client.transports import StreamableHttpTransport
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
-
-from fastmcp.client.transports import StreamableHttpTransport
 
 from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
 from mcp_local_oauth_gateway.gateway import (
