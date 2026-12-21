@@ -37,6 +37,7 @@ class StreamableHttpServerConfig:
 
     name: str
     url: str
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 UpstreamServerConfig = StdioServerConfig | StreamableHttpServerConfig
@@ -61,7 +62,8 @@ def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
         if has_url:
             _reject_disallowed_fields(name, entry, _STDIO_ONLY_FIELDS, "stdio-only")
             url = _validate_loopback_url(name, _require_non_empty_str(name, "url", entry["url"]))
-            servers.append(StreamableHttpServerConfig(name=name, url=url))
+            headers = _parse_headers(name, entry.get("headers"))
+            servers.append(StreamableHttpServerConfig(name=name, url=url, headers=headers))
             continue
         _reject_disallowed_fields(name, entry, _HTTP_ONLY_FIELDS, "HTTP-only")
         servers.append(
@@ -90,6 +92,21 @@ def _validate_loopback_url(server_name: str, url: str) -> str:
     if parsed.hostname not in _LOOPBACK_HOSTS:
         raise ValueError(f"Invalid server entry '{server_name}': 'url' must target a loopback host.")
     return url
+
+
+def _parse_headers(server_name: str, raw: Any) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid server entry '{server_name}': 'headers' must be an object.")
+    parsed: dict[str, str] = {}
+    for key, value in raw.items():
+        if not key.strip():
+            raise ValueError(f"Invalid server entry '{server_name}': header names must be non-empty strings.")
+        if not isinstance(value, str) or "\r" in key or "\n" in key or "\r" in value or "\n" in value:
+            raise ValueError(f"Invalid server entry '{server_name}': header '{key}' must be a single-line string.")
+        parsed[key] = value
+    return parsed
 
 
 def _require_non_empty_str(server_name: str, field_name: str, value: Any) -> str:

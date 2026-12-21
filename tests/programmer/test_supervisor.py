@@ -26,6 +26,10 @@ from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig, load_
         ({"mcpServers": {"x": {"url": "http://example.com:8931/mcp"}}}, "loopback host"),
         ({"mcpServers": {"x": {"url": "http://0.0.0.0:8931/mcp"}}}, "loopback host"),
         ({"mcpServers": {"x": {"url": "http://localhost@evil.com/mcp"}}}, "loopback host"),
+        ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "headers": []}}}, "must be an object"),
+        ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "headers": {"": "v"}}}}, "non-empty string"),
+        ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "headers": {"X-A": 123}}}}, "header 'X-A'"),
+        ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "headers": {"X-A": "bad\r\nval"}}}}, "header 'X-A'"),
     ],
 )
 def test_load_mcp_servers_config_rejects_invalid_json(tmp_path: Path, payload: dict[str, Any], match: str) -> None:
@@ -77,3 +81,25 @@ def test_load_mcp_servers_config_parses_streamable_http_entry(tmp_path: Path, ur
     server = load_mcp_servers_config(cfg_path)[0]
 
     assert server == StreamableHttpServerConfig(name="web", url=url)
+
+
+def test_load_mcp_servers_config_parses_headers_without_repr_leak(tmp_path: Path) -> None:
+    """Given HTTP headers, when loaded, then values are preserved and omitted from repr."""
+    secret = "super-secret-token"
+    cfg_path = tmp_path / "mcp_headers.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "web": {"url": "http://127.0.0.1:8931/mcp", "headers": {"Authorization": f"Bearer {secret}"}}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    server = load_mcp_servers_config(cfg_path)[0]
+
+    assert isinstance(server, StreamableHttpServerConfig)
+    assert server.headers == {"Authorization": f"Bearer {secret}"}
+    assert secret not in repr(server)

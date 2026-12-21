@@ -84,7 +84,11 @@ def test_resolve_factories_dispatches_stdio_and_streamable_http() -> None:
         public_url=PUBLIC_URL,
         servers=(
             StdioServerConfig(name="local", command="echo"),
-            StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp"),
+            StreamableHttpServerConfig(
+                name="web",
+                url="http://127.0.0.1:8931/mcp",
+                headers={"Authorization": "Bearer tok"},
+            ),
         ),
     )
 
@@ -94,6 +98,7 @@ def test_resolve_factories_dispatches_stdio_and_streamable_http() -> None:
     assert isinstance(stdio_client.transport, StdioTransport)
     assert isinstance(http_client.transport, StreamableHttpTransport)
     assert str(http_client.transport.url) == "http://127.0.0.1:8931/mcp"
+    assert http_client.transport.headers == {"Authorization": "Bearer tok"}
 
 
 async def _ok(_request: Request) -> JSONResponse:

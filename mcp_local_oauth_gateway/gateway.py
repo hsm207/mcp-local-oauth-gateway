@@ -176,7 +176,7 @@ def make_http_client_factory(server_cfg: StreamableHttpServerConfig) -> ClientFa
     """Build a client factory connecting via Streamable HTTP to a local upstream MCP server."""
 
     def _factory() -> Client[Any]:
-        return Client(StreamableHttpTransport(url=server_cfg.url))
+        return Client(StreamableHttpTransport(url=server_cfg.url, headers=server_cfg.headers or None))
 
     return _factory
 
