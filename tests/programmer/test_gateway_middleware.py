@@ -10,10 +10,18 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
+
 from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
-from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.gateway import (
+    GatewayConfig,
+    GatewayRuntimeOptions,
+    _resolve_factories,
+    create_gateway_app,
+)
 from mcp_local_oauth_gateway.middleware.authz import OwnerOnlyMiddleware
 from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
+from mcp_local_oauth_gateway.supervisor import StdioServerConfig, StreamableHttpServerConfig
 from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, PUBLIC_URL, open_client
 
 
@@ -68,6 +76,24 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
         resp = await client.post("/register")
 
     assert resp.status_code == HTTP_TOO_MANY_REQUESTS
+
+
+def test_resolve_factories_dispatches_stdio_and_streamable_http() -> None:
+    """Given stdio and HTTP server configs, when factories are resolved, then matching transports are built."""
+    cfg = GatewayConfig(
+        public_url=PUBLIC_URL,
+        servers=(
+            StdioServerConfig(name="local", command="echo"),
+            StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp"),
+        ),
+    )
+
+    factories = _resolve_factories(cfg, None)
+    stdio_client, http_client = factories["local"](), factories["web"]()
+
+    assert isinstance(stdio_client.transport, StdioTransport)
+    assert isinstance(http_client.transport, StreamableHttpTransport)
+    assert str(http_client.transport.url) == "http://127.0.0.1:8931/mcp"
 
 
 async def _ok(_request: Request) -> JSONResponse:

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastmcp import Client, FastMCP
-from fastmcp.client.transports import StdioTransport
+from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 from fastmcp.server.auth import AuthProvider
 from fastmcp.server.providers.proxy import ProxyProvider
 from starlette.applications import Starlette
@@ -49,13 +49,18 @@ from mcp_local_oauth_gateway.observability import (
     build_healthz_response,
     build_metrics_response,
 )
-from mcp_local_oauth_gateway.supervisor import StdioServerConfig
+from mcp_local_oauth_gateway.supervisor import (
+    StdioServerConfig,
+    StreamableHttpServerConfig,
+    UpstreamServerConfig,
+)
 
 __all__ = [
     "GatewayConfig",
     "GatewayRuntimeOptions",
     "create_gateway_app",
     "create_gateway_server",
+    "make_http_client_factory",
     "make_stdio_client_factory",
 ]
 
@@ -71,7 +76,7 @@ class GatewayConfig:
     host: str = "127.0.0.1"
     port: int = 9191
     name: str = "mcp-local-oauth-gateway"
-    servers: tuple[StdioServerConfig, ...] | list[StdioServerConfig] = field(default_factory=tuple)
+    servers: tuple[UpstreamServerConfig, ...] | list[UpstreamServerConfig] = field(default_factory=tuple)
     allowed_owners: tuple[str, ...] | list[str] = field(default_factory=tuple)
     state_path: Path = DEFAULT_STATE_PATH
     max_clients: int = DEFAULT_MAX_CLIENTS
@@ -167,6 +172,15 @@ def make_stdio_client_factory(server_cfg: StdioServerConfig) -> ClientFactory:
     return _factory
 
 
+def make_http_client_factory(server_cfg: StreamableHttpServerConfig) -> ClientFactory:
+    """Build a client factory connecting via Streamable HTTP to a local upstream MCP server."""
+
+    def _factory() -> Client[Any]:
+        return Client(StreamableHttpTransport(url=server_cfg.url))
+
+    return _factory
+
+
 def _resolve_artifact_store(
     config: GatewayConfig,
     artifact_store: ImageArtifactStore | None,
@@ -190,7 +204,12 @@ def _resolve_factories(
 ) -> dict[str, ClientFactory]:
     if client_factories is not None:
         return client_factories
-    return {cfg.name: make_stdio_client_factory(cfg) for cfg in config.servers}
+    return {
+        cfg.name: make_http_client_factory(cfg)
+        if isinstance(cfg, StreamableHttpServerConfig)
+        else make_stdio_client_factory(cfg)
+        for cfg in config.servers
+    }
 
 
 def _build_middleware(
