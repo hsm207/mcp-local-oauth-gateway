@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/mcp-local-oauth-gateway)](https://pypi.org/project/mcp-local-oauth-gateway/)
 [![Python](https://img.shields.io/pypi/pyversions/mcp-local-oauth-gateway)](https://pypi.org/project/mcp-local-oauth-gateway/)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE)
+[![Glama](https://glama.ai/mcp/servers/hsm207/mcp-local-oauth-gateway/badges/score.svg)](https://glama.ai/mcp/servers/hsm207/mcp-local-oauth-gateway)
 
 Use your local `stdio` MCP servers from cloud AI apps over Streamable HTTP. Only one GitHub account can sign in: yours. Access uses OAuth 2.1 with PKCE.
 
