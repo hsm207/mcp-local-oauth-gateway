@@ -14,8 +14,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-_STDIO_ONLY_FIELDS = frozenset({"args", "env", "cwd"})
-_HTTP_ONLY_FIELDS = frozenset({"headers"})
+
+@dataclass(frozen=True, slots=True)
+class _DisallowedFieldsRule:
+    fields: frozenset[str]
+    label: str
+
+
+_STDIO_ONLY_RULE = _DisallowedFieldsRule(fields=frozenset({"args", "env", "cwd"}), label="stdio-only")
+_HTTP_ONLY_RULE = _DisallowedFieldsRule(fields=frozenset({"headers"}), label="HTTP-only")
 _ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -66,14 +73,14 @@ def _parse_server_entry(name: str, entry: Any) -> UpstreamServerConfig:
 
 
 def _parse_http_server(name: str, entry: dict[str, Any]) -> StreamableHttpServerConfig:
-    _reject_disallowed_fields(name, entry, _STDIO_ONLY_FIELDS, "stdio-only")
+    _reject_disallowed_fields(name, entry, _STDIO_ONLY_RULE)
     url = _validate_loopback_url(name, _require_non_empty_str(name, "url", entry["url"]))
     headers = _parse_headers(name, entry.get("headers"))
     return StreamableHttpServerConfig(name=name, url=url, headers=headers)
 
 
 def _parse_stdio_server(name: str, entry: dict[str, Any]) -> StdioServerConfig:
-    _reject_disallowed_fields(name, entry, _HTTP_ONLY_FIELDS, "HTTP-only")
+    _reject_disallowed_fields(name, entry, _HTTP_ONLY_RULE)
     return StdioServerConfig(
         name=name,
         command=_require_non_empty_str(name, "command", entry["command"]),
@@ -83,11 +90,11 @@ def _parse_stdio_server(name: str, entry: dict[str, Any]) -> StdioServerConfig:
     )
 
 
-def _reject_disallowed_fields(server_name: str, entry: dict[str, Any], disallowed: frozenset[str], label: str) -> None:
-    bad = sorted(disallowed & entry.keys())
+def _reject_disallowed_fields(server_name: str, entry: dict[str, Any], rule: _DisallowedFieldsRule) -> None:
+    bad = sorted(rule.fields & entry.keys())
     if bad:
         joined = ", ".join(f"'{k}'" for k in bad)
-        raise ValueError(f"Invalid server entry '{server_name}': {label} field(s) {joined} not allowed.")
+        raise ValueError(f"Invalid server entry '{server_name}': {rule.label} field(s) {joined} not allowed.")
 
 
 def _validate_loopback_url(server_name: str, url: str) -> str:
