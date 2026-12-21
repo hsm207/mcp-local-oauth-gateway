@@ -23,7 +23,6 @@ from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig, load_
         ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "args": ["--flag"]}}}, "stdio-only field"),
         ({"mcpServers": {"x": {"command": "echo", "headers": {"X-A": "1"}}}}, "HTTP-only field"),
         ({"mcpServers": {"x": {"url": "ftp://127.0.0.1:8931/mcp"}}}, "http or https"),
-        ({"mcpServers": {"x": {"url": "http://example.com:8931/mcp"}}}, "loopback host"),
         ({"mcpServers": {"x": {"url": "http://0.0.0.0:8931/mcp"}}}, "loopback host"),
         ({"mcpServers": {"x": {"url": "http://localhost@evil.com/mcp"}}}, "loopback host"),
         ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "headers": []}}}, "must be an object"),

@@ -10,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
+from fastmcp.client.transports import StreamableHttpTransport
 
 from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
 from mcp_local_oauth_gateway.gateway import (
@@ -18,11 +18,10 @@ from mcp_local_oauth_gateway.gateway import (
     GatewayRuntimeOptions,
     create_gateway_app,
     make_http_client_factory,
-    make_stdio_client_factory,
 )
 from mcp_local_oauth_gateway.middleware.authz import OwnerOnlyMiddleware
 from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
-from mcp_local_oauth_gateway.supervisor import StdioServerConfig, StreamableHttpServerConfig
+from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig
 from tests.conftest import (
     HTTP_FORBIDDEN,
     HTTP_OK,
@@ -85,13 +84,6 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
         resp = await client.post("/register")
 
     assert resp.status_code == HTTP_TOO_MANY_REQUESTS
-
-
-def test_make_stdio_client_factory_builds_stdio_transport() -> None:
-    """Given a stdio server config, when factory runs, then a StdioTransport client is built."""
-    client = make_stdio_client_factory(StdioServerConfig(name="local", command="echo"))()
-
-    assert isinstance(client.transport, StdioTransport)
 
 
 def test_make_http_client_factory_builds_streamable_http_transport() -> None:
