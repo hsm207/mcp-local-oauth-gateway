@@ -22,6 +22,10 @@ from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig, load_
         ({"mcpServers": {"x": {"url": ""}}}, "must be a non-empty string"),
         ({"mcpServers": {"x": {"url": "http://127.0.0.1:8931/mcp", "args": ["--flag"]}}}, "stdio-only field"),
         ({"mcpServers": {"x": {"command": "echo", "headers": {"X-A": "1"}}}}, "HTTP-only field"),
+        ({"mcpServers": {"x": {"url": "ftp://127.0.0.1:8931/mcp"}}}, "http or https"),
+        ({"mcpServers": {"x": {"url": "http://example.com:8931/mcp"}}}, "loopback host"),
+        ({"mcpServers": {"x": {"url": "http://0.0.0.0:8931/mcp"}}}, "loopback host"),
+        ({"mcpServers": {"x": {"url": "http://localhost@evil.com/mcp"}}}, "loopback host"),
     ],
 )
 def test_load_mcp_servers_config_rejects_invalid_json(tmp_path: Path, payload: dict[str, Any], match: str) -> None:
@@ -54,14 +58,22 @@ def test_load_mcp_servers_config_parses_server_entry(tmp_path: Path) -> None:
     )
 
 
-def test_load_mcp_servers_config_parses_streamable_http_entry(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8931/mcp",
+        "https://localhost:8931/mcp",
+        "http://[::1]:8931/mcp",
+    ],
+)
+def test_load_mcp_servers_config_parses_streamable_http_entry(tmp_path: Path, url: str) -> None:
     """Given a mcpServers entry with a loopback url, when loaded, then StreamableHttpServerConfig is returned."""
     cfg_path = tmp_path / "mcp_http.json"
     cfg_path.write_text(
-        json.dumps({"mcpServers": {"web": {"url": "http://127.0.0.1:8931/mcp", "disabled": False}}}),
+        json.dumps({"mcpServers": {"web": {"url": url, "disabled": False}}}),
         encoding="utf-8",
     )
 
     server = load_mcp_servers_config(cfg_path)[0]
 
-    assert server == StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp")
+    assert server == StreamableHttpServerConfig(name="web", url=url)

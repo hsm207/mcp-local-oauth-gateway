@@ -12,10 +12,12 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
+from urllib.parse import urlsplit
 
 _STDIO_ONLY_FIELDS = frozenset({"args", "env", "cwd"})
 _HTTP_ONLY_FIELDS = frozenset({"headers"})
+_ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +60,8 @@ def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
             raise ValueError(f"Invalid server entry '{name}': must specify either 'command' or 'url'.")
         if has_url:
             _reject_disallowed_fields(name, entry, _STDIO_ONLY_FIELDS, "stdio-only")
-            servers.append(StreamableHttpServerConfig(name=name, url=_require_non_empty_str(name, "url", entry["url"])))
+            url = _validate_loopback_url(name, _require_non_empty_str(name, "url", entry["url"]))
+            servers.append(StreamableHttpServerConfig(name=name, url=url))
             continue
         _reject_disallowed_fields(name, entry, _HTTP_ONLY_FIELDS, "HTTP-only")
         servers.append(
@@ -78,6 +81,15 @@ def _reject_disallowed_fields(server_name: str, entry: dict[str, Any], disallowe
     if bad:
         joined = ", ".join(f"'{k}'" for k in bad)
         raise ValueError(f"Invalid server entry '{server_name}': {label} field(s) {joined} not allowed.")
+
+
+def _validate_loopback_url(server_name: str, url: str) -> str:
+    parsed = urlsplit(url)
+    if parsed.scheme not in _ALLOWED_URL_SCHEMES:
+        raise ValueError(f"Invalid server entry '{server_name}': 'url' scheme must be http or https.")
+    if parsed.hostname not in _LOOPBACK_HOSTS:
+        raise ValueError(f"Invalid server entry '{server_name}': 'url' must target a loopback host.")
+    return url
 
 
 def _require_non_empty_str(server_name: str, field_name: str, value: Any) -> str:
