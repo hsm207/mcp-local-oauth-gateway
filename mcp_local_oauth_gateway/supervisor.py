@@ -49,33 +49,38 @@ def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
     raw_servers = data.get("mcpServers", {})
     if not isinstance(raw_servers, dict):
         raise ValueError("Invalid mcpServers config: 'mcpServers' must be an object.")
+    return [_parse_server_entry(name, entry) for name, entry in raw_servers.items()]
 
-    servers: list[UpstreamServerConfig] = []
-    for name, entry in raw_servers.items():
-        if not isinstance(entry, dict):
-            raise ValueError(f"Invalid server entry '{name}': must be an object.")
-        has_command, has_url = "command" in entry, "url" in entry
-        if has_command and has_url:
-            raise ValueError(f"Invalid server entry '{name}': cannot specify both 'command' and 'url'.")
-        if not has_command and not has_url:
-            raise ValueError(f"Invalid server entry '{name}': must specify either 'command' or 'url'.")
-        if has_url:
-            _reject_disallowed_fields(name, entry, _STDIO_ONLY_FIELDS, "stdio-only")
-            url = _validate_loopback_url(name, _require_non_empty_str(name, "url", entry["url"]))
-            headers = _parse_headers(name, entry.get("headers"))
-            servers.append(StreamableHttpServerConfig(name=name, url=url, headers=headers))
-            continue
-        _reject_disallowed_fields(name, entry, _HTTP_ONLY_FIELDS, "HTTP-only")
-        servers.append(
-            StdioServerConfig(
-                name=name,
-                command=_require_non_empty_str(name, "command", entry["command"]),
-                args=[str(a) for a in entry.get("args", [])],
-                env={str(k): str(v) for k, v in entry.get("env", {}).items()},
-                cwd=entry.get("cwd"),
-            )
-        )
-    return servers
+
+def _parse_server_entry(name: str, entry: Any) -> UpstreamServerConfig:
+    if not isinstance(entry, dict):
+        raise ValueError(f"Invalid server entry '{name}': must be an object.")
+    has_command, has_url = "command" in entry, "url" in entry
+    if has_command and has_url:
+        raise ValueError(f"Invalid server entry '{name}': cannot specify both 'command' and 'url'.")
+    if not has_command and not has_url:
+        raise ValueError(f"Invalid server entry '{name}': must specify either 'command' or 'url'.")
+    if has_url:
+        return _parse_http_server(name, entry)
+    return _parse_stdio_server(name, entry)
+
+
+def _parse_http_server(name: str, entry: dict[str, Any]) -> StreamableHttpServerConfig:
+    _reject_disallowed_fields(name, entry, _STDIO_ONLY_FIELDS, "stdio-only")
+    url = _validate_loopback_url(name, _require_non_empty_str(name, "url", entry["url"]))
+    headers = _parse_headers(name, entry.get("headers"))
+    return StreamableHttpServerConfig(name=name, url=url, headers=headers)
+
+
+def _parse_stdio_server(name: str, entry: dict[str, Any]) -> StdioServerConfig:
+    _reject_disallowed_fields(name, entry, _HTTP_ONLY_FIELDS, "HTTP-only")
+    return StdioServerConfig(
+        name=name,
+        command=_require_non_empty_str(name, "command", entry["command"]),
+        args=[str(a) for a in entry.get("args", [])],
+        env={str(k): str(v) for k, v in entry.get("env", {}).items()},
+        cwd=entry.get("cwd"),
+    )
 
 
 def _reject_disallowed_fields(server_name: str, entry: dict[str, Any], disallowed: frozenset[str], label: str) -> None:
