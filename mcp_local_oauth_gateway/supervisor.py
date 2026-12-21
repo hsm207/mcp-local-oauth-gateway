@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 
+_STDIO_ONLY_FIELDS = frozenset({"args", "env", "cwd"})
+_HTTP_ONLY_FIELDS = frozenset({"headers"})
+
+
 @dataclass(frozen=True, slots=True)
 class StdioServerConfig:
     """Immutable configuration for a single upstream stdio MCP server."""
@@ -53,8 +57,10 @@ def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
         if not has_command and not has_url:
             raise ValueError(f"Invalid server entry '{name}': must specify either 'command' or 'url'.")
         if has_url:
+            _reject_disallowed_fields(name, entry, _STDIO_ONLY_FIELDS, "stdio-only")
             servers.append(StreamableHttpServerConfig(name=name, url=_require_non_empty_str(name, "url", entry["url"])))
             continue
+        _reject_disallowed_fields(name, entry, _HTTP_ONLY_FIELDS, "HTTP-only")
         servers.append(
             StdioServerConfig(
                 name=name,
@@ -65,6 +71,13 @@ def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
             )
         )
     return servers
+
+
+def _reject_disallowed_fields(server_name: str, entry: dict[str, Any], disallowed: frozenset[str], label: str) -> None:
+    bad = sorted(disallowed & entry.keys())
+    if bad:
+        joined = ", ".join(f"'{k}'" for k in bad)
+        raise ValueError(f"Invalid server entry '{server_name}': {label} field(s) {joined} not allowed.")
 
 
 def _require_non_empty_str(server_name: str, field_name: str, value: Any) -> str:
