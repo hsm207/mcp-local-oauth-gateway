@@ -47,18 +47,27 @@ def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
     for name, entry in raw_servers.items():
         if not isinstance(entry, dict):
             raise ValueError(f"Invalid server entry '{name}': must be an object.")
-        if "url" in entry:
-            servers.append(StreamableHttpServerConfig(name=name, url=str(entry["url"])))
+        has_command, has_url = "command" in entry, "url" in entry
+        if has_command and has_url:
+            raise ValueError(f"Invalid server entry '{name}': cannot specify both 'command' and 'url'.")
+        if not has_command and not has_url:
+            raise ValueError(f"Invalid server entry '{name}': must specify either 'command' or 'url'.")
+        if has_url:
+            servers.append(StreamableHttpServerConfig(name=name, url=_require_non_empty_str(name, "url", entry["url"])))
             continue
-        if "command" not in entry:
-            raise ValueError(f"Invalid server entry '{name}': missing 'command'.")
         servers.append(
             StdioServerConfig(
                 name=name,
-                command=str(entry["command"]),
+                command=_require_non_empty_str(name, "command", entry["command"]),
                 args=[str(a) for a in entry.get("args", [])],
                 env={str(k): str(v) for k, v in entry.get("env", {}).items()},
                 cwd=entry.get("cwd"),
             )
         )
     return servers
+
+
+def _require_non_empty_str(server_name: str, field_name: str, value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Invalid server entry '{server_name}': '{field_name}' must be a non-empty string.")
+    return value

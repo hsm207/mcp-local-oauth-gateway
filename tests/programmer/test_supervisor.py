@@ -16,7 +16,10 @@ from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig, load_
     [
         ({"mcpServers": []}, "must be an object"),
         ({"mcpServers": {"x": "not-an-object"}}, "must be an object"),
-        ({"mcpServers": {"x": {}}}, "missing 'command'"),
+        ({"mcpServers": {"x": {}}}, "either 'command' or 'url'"),
+        ({"mcpServers": {"x": {"command": "echo", "url": "http://127.0.0.1:8931/mcp"}}}, "cannot specify both"),
+        ({"mcpServers": {"x": {"command": "   "}}}, "must be a non-empty string"),
+        ({"mcpServers": {"x": {"url": ""}}}, "must be a non-empty string"),
     ],
 )
 def test_load_mcp_servers_config_rejects_invalid_json(tmp_path: Path, payload: dict[str, Any], match: str) -> None:
