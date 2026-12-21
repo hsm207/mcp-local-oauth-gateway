@@ -14,6 +14,7 @@ on:
         options:
           - testpypi
           - pypi
+          - mcp-registry
 
 permissions:
   id-token: write
@@ -21,6 +22,7 @@ permissions:
 
 jobs:
   build-and-publish:
+    if: github.event_name == 'push' || inputs.repository != 'mcp-registry'
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.event_name == 'workflow_dispatch' && inputs.repository == 'testpypi' && 'testpypi' || 'pypi' }}
@@ -56,7 +58,12 @@ jobs:
 
   publish-mcp-registry:
     needs: build-and-publish
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.repository == 'pypi')
+    if: >-
+      always() && (
+        (github.event_name == 'push' && needs.build-and-publish.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.repository == 'pypi' && needs.build-and-publish.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.repository == 'mcp-registry')
+      )
     runs-on: ubuntu-latest
     env:
       MCP_PUBLISHER_VERSION: v1.8.41
