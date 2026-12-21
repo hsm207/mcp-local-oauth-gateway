@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hsm207/mcp-local-oauth-gateway/badges/score.svg)](https://glama.ai/mcp/servers/hsm207/mcp-local-oauth-gateway)
 
-Use your local `stdio` MCP servers from cloud AI apps over Streamable HTTP. Only one GitHub account can sign in: yours. Access uses OAuth 2.1 with PKCE.
+Use your local `stdio` or loopback Streamable HTTP MCP servers from cloud AI apps over Streamable HTTP. Only one GitHub account can sign in: yours. Access uses OAuth 2.1 with PKCE.
 
 > **Example:** Blender ships an official local `stdio` MCP server, and the Gemini web app accepts custom MCP servers, but only over HTTPS with OAuth. This gateway connects the two, so you can drive Blender from Gemini without changing Blender's server.
 
@@ -52,6 +52,8 @@ uvx mcp-local-oauth-gateway \
 ```
 
 If your cloud client strips inline images but can fetch HTTPS URLs, pass `--expose-image-urls`. See [Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md) for details.
+
+> **Upstream servers & naming tip:** Entries in `mcpServers.json` support either `"command"` (`stdio`) or a loopback `"url"` (Streamable HTTP, with optional `"headers"`). While one gateway can proxy multiple servers simultaneously (prefixing tools as `<server>_<tool>`), we recommend **one gateway per primary server** so you can give the connector a clear name in cloud clients (especially Gemini Apps, where generic names can confuse tool routing).
 
 ## Alternative: Run from a Repo Clone
 

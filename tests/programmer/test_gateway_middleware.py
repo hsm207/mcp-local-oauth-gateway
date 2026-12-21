@@ -5,16 +5,31 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from fastmcp.client.transports import StreamableHttpTransport
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from mcp_local_oauth_gateway.core import RateLimiter, RateLimitPolicy
-from mcp_local_oauth_gateway.gateway import GatewayConfig, GatewayRuntimeOptions, create_gateway_app
+from mcp_local_oauth_gateway.gateway import (
+    GatewayConfig,
+    GatewayRuntimeOptions,
+    create_gateway_app,
+    make_http_client_factory,
+)
 from mcp_local_oauth_gateway.middleware.authz import OwnerOnlyMiddleware
 from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
-from tests.conftest import HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, PUBLIC_URL, open_client
+from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig
+from tests.conftest import (
+    HTTP_FORBIDDEN,
+    HTTP_OK,
+    HTTP_SERVICE_UNAVAILABLE,
+    HTTP_TOO_MANY_REQUESTS,
+    HTTP_UNAUTHORIZED,
+    PUBLIC_URL,
+    open_client,
+)
 
 
 @pytest.mark.asyncio
@@ -68,6 +83,32 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
         resp = await client.post("/register")
 
     assert resp.status_code == HTTP_TOO_MANY_REQUESTS
+
+
+def test_make_http_client_factory_builds_streamable_http_transport() -> None:
+    """Given an HTTP server config, when factory runs, then StreamableHttpTransport carries url and headers."""
+    http_cfg = StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp", headers={"Authorization": "t"})
+
+    client = make_http_client_factory(http_cfg)()
+
+    assert isinstance(client.transport, StreamableHttpTransport)
+    assert (str(client.transport.url), client.transport.headers) == (http_cfg.url, http_cfg.headers)
+
+
+@pytest.mark.asyncio
+async def test_gateway_healthz_reports_unreachable_http_upstream() -> None:
+    """Given an unreachable loopback HTTP upstream, when GET /healthz runs, then 503 reports backend error."""
+    cfg = GatewayConfig(
+        public_url=PUBLIC_URL,
+        servers=(StreamableHttpServerConfig(name="web", url="http://127.0.0.1:1/mcp"),),
+    )
+    app = create_gateway_app(cfg, GatewayRuntimeOptions(readiness_timeout_seconds=0.5))
+
+    async with open_client(app) as client:
+        resp = await client.get("/healthz")
+
+    assert resp.status_code == HTTP_SERVICE_UNAVAILABLE
+    assert resp.json()["backends"]["web"]["status"] == "error"
 
 
 async def _ok(_request: Request) -> JSONResponse:
