@@ -8,13 +8,14 @@ from typing import Any
 
 import pytest
 
-from mcp_local_oauth_gateway.supervisor import load_mcp_servers_config
+from mcp_local_oauth_gateway.supervisor import StreamableHttpServerConfig, load_mcp_servers_config
 
 
 @pytest.mark.parametrize(
     "payload,match",
     [
         ({"mcpServers": []}, "must be an object"),
+        ({"mcpServers": {"x": "not-an-object"}}, "must be an object"),
         ({"mcpServers": {"x": {}}}, "missing 'command'"),
     ],
 )
@@ -46,3 +47,16 @@ def test_load_mcp_servers_config_parses_server_entry(tmp_path: Path) -> None:
         {"FOO": "bar"},
         "/tmp",
     )
+
+
+def test_load_mcp_servers_config_parses_streamable_http_entry(tmp_path: Path) -> None:
+    """Given a mcpServers entry with a loopback url, when loaded, then StreamableHttpServerConfig is returned."""
+    cfg_path = tmp_path / "mcp_http.json"
+    cfg_path.write_text(
+        json.dumps({"mcpServers": {"web": {"url": "http://127.0.0.1:8931/mcp"}}}),
+        encoding="utf-8",
+    )
+
+    server = load_mcp_servers_config(cfg_path)[0]
+
+    assert server == StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp")
