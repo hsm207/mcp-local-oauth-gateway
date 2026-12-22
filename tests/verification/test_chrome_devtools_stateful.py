@@ -63,13 +63,13 @@ async def test_stateful_chrome_devtools_preserves_browser_state_across_calls() -
     """Given stateful: true, when one MCP session opens the marker page and reads it, then marker is present."""
     async with _open_chrome_gateway(stateful=True) as client:
         session_id = await _initialize_http_session(client)
-        assert session_id is not None
         first_result = await _call_tool(client, session_id, NEW_PAGE_TOOL, {"url": PAGE_URL})
         page_id = _selected_page_id(first_result)
         second_result = await _call_tool(
             client, session_id, EVALUATE_SCRIPT_TOOL, {"pageId": page_id, "function": READ_BODY_SCRIPT}
         )
 
+    assert session_id is not None
     assert first_result["isError"] is False
     assert second_result["isError"] is False
     assert MARKER_TEXT in _tool_text(second_result)
