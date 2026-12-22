@@ -35,7 +35,7 @@ Use your local `stdio` or loopback Streamable HTTP MCP servers from cloud AI app
 - **Unlike built-in tool suites,** the gateway bridges any local `stdio` or loopback Streamable HTTP server (such as Blender) listed in your `mcpServers.json`.
 - **Unlike bare `stdio` wrappers,** the gateway keeps its own credentials out of `stdio` child processes, rate-limits and prunes dynamic client registrations, and restricts OAuth redirects to an allowlist.
 - **Unlike plain proxies,** the gateway compresses large images, serves opt-in download URLs for clients that strip inline images, exposes `/healthz` and `/metrics`, and optionally exports OpenTelemetry traces.
-- **Unlike single-client workarounds,** the gateway works in live tests with ChatGPT, Meta Muse, and Gemini Apps.
+- **Unlike gateways built for one AI app,** the gateway works in live tests with ChatGPT, Meta Muse, and Gemini Apps.
 
 ---
 
