@@ -94,4 +94,5 @@ All three hosts are allowlisted by default in `mcp_local_oauth_gateway/defaults.
 During a long Blender session, Gemini's background context compression silently detached the custom MCP connector. Gemini then reported that its connection to Blender had dropped even though `mcp-local-oauth-gateway` remained healthy and continued serving `tools/list` (`200 OK`).
 
 - **Symptom:** Gemini says it cannot reach the connected app or that the integration tool is unavailable mid-conversation.
-- **Workaround:** Start a fresh chat to re-attach the custom MCP connector cleanly. Your local gateway and OAuth session do not need to be restarted.
+- **Workaround (keeps chat context):** Mention the connector with `@<ConnectorName>` (for example, `@Blender go ahead!`). This forces Gemini to re-attach the custom MCP connector, re-run `tools/list`, and resume in the same conversation. (Observed **2026-12-22**.)
+- **Fallback:** If `@<ConnectorName>` does not re-attach it, start a fresh chat. Your local gateway and OAuth session do not need to be restarted.
