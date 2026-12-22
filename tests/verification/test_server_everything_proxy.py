@@ -43,7 +43,7 @@ SENTINEL_GATEWAY_KEY = "sentinel-fernet-key-must-not-leak"
 @pytest.mark.asyncio
 async def test_server_everything_list_and_execute_via_streamable_http() -> None:
     """Given server-everything over stdio, when calling tools via /mcp, then calls succeed and record metrics."""
-    async with _open_gateway([_everything_server_config()], recorder=ObservabilityRecorder()) as client:
+    async with _open_gateway(_everything_server_config(), recorder=ObservabilityRecorder()) as client:
         init_res = await _rpc_call(client, "initialize", _initialize_params())
         tools = (await _rpc_call(client, "tools/list"))["tools"]
         echo_tool = _find_tool(tools, "echo")
@@ -61,7 +61,7 @@ async def test_server_everything_list_and_execute_via_streamable_http() -> None:
 async def test_large_image_compressed_end_to_end_via_stdio_proxy() -> None:
     """Given an image exceeding 250 KB, when called via stdio proxy, then JPEG is returned and bytes saved recorded."""
     recorder = ObservabilityRecorder()
-    async with _open_gateway([_image_fixture_config()], recorder=recorder) as client:
+    async with _open_gateway(_image_fixture_config(), recorder=recorder) as client:
         large_res = await _rpc_call(client, "tools/call", {"name": "img_large_image", "arguments": {}})
 
     large_block, raw = _extract_image_block(large_res)
@@ -75,7 +75,7 @@ async def test_large_image_compressed_end_to_end_via_stdio_proxy() -> None:
 @pytest.mark.asyncio
 async def test_small_image_preserved_end_to_end_via_stdio_proxy() -> None:
     """Given an image below 250 KB, when called via stdio proxy, then original PNG is preserved untouched."""
-    async with _open_gateway([_image_fixture_config()]) as client:
+    async with _open_gateway(_image_fixture_config()) as client:
         small_res = await _rpc_call(client, "tools/call", {"name": "img_small_image", "arguments": {}})
 
     small_block, raw = _extract_image_block(small_res)
@@ -91,7 +91,7 @@ async def test_stdio_child_process_does_not_inherit_gateway_secrets(monkeypatch:
     monkeypatch.setenv("GITHUB_CLIENT_SECRET", SENTINEL_CLIENT_SECRET)
     monkeypatch.setenv("LOCAL_MCP_GATEWAY_KEY", SENTINEL_GATEWAY_KEY)
 
-    async with _open_gateway([_everything_server_config()]) as client:
+    async with _open_gateway(_everything_server_config()) as client:
         env_res = await _rpc_call(client, "tools/call", {"name": "everything_get-env", "arguments": {}})
 
     payload = "".join(c.get("text", "") for c in env_res["content"])
@@ -101,10 +101,10 @@ async def test_stdio_child_process_does_not_inherit_gateway_secrets(monkeypatch:
 
 @asynccontextmanager
 async def _open_gateway(
-    servers: list[StdioServerConfig], recorder: ObservabilityRecorder | None = None
+    server: StdioServerConfig, recorder: ObservabilityRecorder | None = None
 ) -> AsyncIterator[httpx.AsyncClient]:
     config = GatewayConfig(
-        public_url=PUBLIC_URL, servers=servers, allowed_owners=["octocat"], media_threshold_bytes=THRESHOLD_BYTES
+        public_url=PUBLIC_URL, server=server, allowed_owners=["octocat"], media_threshold_bytes=THRESHOLD_BYTES
     )
     auth = StaticTokenAuthProvider({OWNER_TOKEN: make_owner_token(OWNER_TOKEN, login="octocat")})
     app = create_gateway_app(config, GatewayRuntimeOptions(auth_provider=auth, observability=recorder))
@@ -159,9 +159,10 @@ def _everything_server_config() -> StdioServerConfig:
     return StdioServerConfig(
         name="everything",
         command=shutil.which("npx") or "npx",
+        stateful=False,
         args=["-y", "@modelcontextprotocol/server-everything", "stdio"],
     )
 
 
 def _image_fixture_config() -> StdioServerConfig:
-    return StdioServerConfig(name="img", command=sys.executable, args=[str(IMAGE_FIXTURE)])
+    return StdioServerConfig(name="img", command=sys.executable, stateful=False, args=[str(IMAGE_FIXTURE)])

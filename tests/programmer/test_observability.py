@@ -30,6 +30,7 @@ from tests.conftest import (
     PUBLIC_URL,
     StaticTokenAuthProvider,
     make_owner_token,
+    make_test_server_config,
     make_upstream_mcp,
     open_client,
 )
@@ -264,7 +265,12 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
             "tok-other": make_owner_token("tok-other", login="other", sub="99"),
         }
     )
-    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    config = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     return create_gateway_app(
         config,
         GatewayRuntimeOptions(
@@ -276,7 +282,12 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
 
 
 def _make_healthz_app(tmp_path: Path, probe: Any = None, timeout: float = 1.0) -> Any:
-    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    config = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     probes = {"blender": probe} if probe is not None else None
     return create_gateway_app(
         config,

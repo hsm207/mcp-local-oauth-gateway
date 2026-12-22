@@ -20,6 +20,7 @@ from mcp_local_oauth_gateway.middleware.artifacts import (
     build_artifact_response,
 )
 from mcp_local_oauth_gateway.observability import ObservabilityRecorder
+from tests.conftest import make_test_server_config
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nfake-png"
 PUBLIC_URL = "https://gw.example.com"
@@ -184,7 +185,7 @@ def test_cli_parses_expose_image_urls_flag() -> None:
         ["--public-url", PUBLIC_URL, "--config", "mcp.json", "--owner", "octocat", "--expose-image-urls"]
     )
 
-    cfg = build_gateway_config(args, [], parser=parser)
+    cfg = build_gateway_config(args, make_test_server_config(), parser=parser)
 
     assert cfg.expose_image_urls is True
 
@@ -229,7 +230,7 @@ def _make_mixed_result() -> tuple[Any, ImageContent]:
 
 def _make_artifact_app(*, enabled: bool, store: ImageArtifactStore | None) -> Any:
     return create_gateway_app(
-        GatewayConfig(public_url=PUBLIC_URL, expose_image_urls=enabled),
+        GatewayConfig(public_url=PUBLIC_URL, server=make_test_server_config(), expose_image_urls=enabled),
         GatewayRuntimeOptions(artifact_store=store, readiness_probes={}),
     )
 

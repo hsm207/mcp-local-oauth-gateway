@@ -21,6 +21,7 @@ from fastmcp.server.auth import AccessToken, AuthProvider
 
 from mcp_local_oauth_gateway.auth.github import GitHubAuthConfig, HardenedGitHubProvider
 from mcp_local_oauth_gateway.defaults import DEFAULT_MAX_CLIENTS
+from mcp_local_oauth_gateway.supervisor import StdioServerConfig
 
 PUBLIC_URL = "https://gateway.example.test"
 
@@ -91,6 +92,11 @@ def make_owner_token(token: str = "tok-owner", *, login: str = "octocat", sub: s
         scopes=["read:user"],
         claims={"sub": sub, "login": login},
     )
+
+
+def make_test_server_config(*, name: str = "blender", stateful: bool = False) -> StdioServerConfig:
+    """Create a minimal stdio server config for tests."""
+    return StdioServerConfig(name=name, command="echo", stateful=stateful)
 
 
 def make_upstream_mcp(name: str = "upstream-blender") -> FastMCP:

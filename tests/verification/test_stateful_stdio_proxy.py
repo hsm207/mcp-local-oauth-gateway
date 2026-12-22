@@ -53,11 +53,11 @@ async def test_stateful_gateway_healthz_returns_ok() -> None:
 
 @asynccontextmanager
 async def _open_gateway(server: StdioServerConfig) -> AsyncIterator[httpx.AsyncClient]:
-    config = GatewayConfig(public_url=PUBLIC_URL, servers=[server], allowed_owners=["octocat"])
+    config = GatewayConfig(public_url=PUBLIC_URL, server=server, allowed_owners=["octocat"])
     auth = StaticTokenAuthProvider({OWNER_TOKEN: make_owner_token(OWNER_TOKEN, login="octocat")})
     app = create_gateway_app(
         config,
-        GatewayRuntimeOptions(auth_provider=auth, stateless_http=False, readiness_timeout_seconds=RPC_TIMEOUT_SECONDS),
+        GatewayRuntimeOptions(auth_provider=auth, readiness_timeout_seconds=RPC_TIMEOUT_SECONDS),
     )
     async with open_client(app, timeout=RPC_TIMEOUT_SECONDS) as client:
         yield client
@@ -122,4 +122,4 @@ def _text(result: dict[str, Any]) -> str:
 
 
 def _counter_server_config() -> StdioServerConfig:
-    return StdioServerConfig(name="counter", command=sys.executable, args=[str(COUNTER_FIXTURE)])
+    return StdioServerConfig(name="counter", command=sys.executable, stateful=True, args=[str(COUNTER_FIXTURE)])
