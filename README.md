@@ -35,7 +35,7 @@ Use your local `stdio` or loopback Streamable HTTP MCP servers from cloud AI app
 - **Unlike built-in tool suites,** the gateway bridges any local `stdio` or loopback Streamable HTTP server (such as Blender) listed in your `mcpServers.json`.
 - **Unlike bare `stdio` wrappers,** the gateway keeps its own credentials out of `stdio` child processes, rate-limits and prunes dynamic client registrations, and restricts OAuth redirects to an allowlist.
 - **Unlike plain proxies,** the gateway compresses large images, serves opt-in download URLs for clients that strip inline images, exposes `/healthz` and `/metrics`, and optionally exports OpenTelemetry traces.
-- **Unlike gateways built for one AI app,** the gateway works in live tests with ChatGPT, Meta Muse, and Gemini Apps.
+- **Unlike gateways built for one AI app,** the gateway works in live tests with ChatGPT, Meta Muse, and the Gemini web app.
 
 ---
 
@@ -57,7 +57,7 @@ uvx mcp-local-oauth-gateway \
 
 If your cloud client strips inline images but can fetch HTTPS URLs, pass `--expose-image-urls`. See [Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md) for details.
 
-> **Upstream servers & naming tip:** Entries in `mcpServers.json` support either `"command"` (`stdio`) or a loopback `"url"` (Streamable HTTP, with optional `"headers"`). While one gateway can proxy multiple servers simultaneously (prefixing tools as `<server>_<tool>`), we recommend **one gateway per primary server** so you can give the connector a clear name in cloud clients (especially Gemini Apps, where generic names can confuse tool routing).
+> **Upstream servers & naming tip:** Entries in `mcpServers.json` support either `"command"` (`stdio`) or a loopback `"url"` (Streamable HTTP, with optional `"headers"`). While one gateway can proxy multiple servers simultaneously (prefixing tools as `<server>_<tool>`), we recommend **one gateway per primary server** so you can give the connector a clear name in cloud clients (especially the Gemini web app, where generic names can confuse tool routing).
 
 ## Alternative: Run from a Repo Clone
 
