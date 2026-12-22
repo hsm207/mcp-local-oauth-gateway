@@ -15,7 +15,7 @@ from typing import Any
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 from fastmcp.server.auth import AuthProvider
-from fastmcp.server.providers.proxy import ProxyProvider
+from fastmcp.server.providers.proxy import ProxyProvider, StatefulProxyClient
 from starlette.applications import Starlette
 from starlette.middleware import Middleware as ASGIMiddleware
 from starlette.requests import Request
@@ -61,6 +61,7 @@ __all__ = [
     "create_gateway_app",
     "create_gateway_server",
     "make_http_client_factory",
+    "make_stateful_client_factory",
     "make_stdio_client_factory",
 ]
 
@@ -111,7 +112,7 @@ def create_gateway_app(
     artifact_store = _resolve_artifact_store(config, opts.artifact_store, recorder)
     resolved_opts = GatewayRuntimeOptions(
         auth_provider=opts.auth_provider,
-        client_factories=factories,
+        client_factories=opts.client_factories,
         stateless_http=opts.stateless_http,
         observability=recorder,
         readiness_probes=opts.readiness_probes,
@@ -152,9 +153,23 @@ def create_gateway_server(
         )
     if artifact_store is not None:
         mcp.add_middleware(ImageArtifactLinkMiddleware(store=artifact_store, public_url=config.public_url))
-    for server_name, factory in _resolve_factories(config, opts.client_factories).items():
+    for server_name, factory in _resolve_proxy_factories(config, opts).items():
         mcp.add_provider(ProxyProvider(factory), namespace=server_name)
     return mcp
+
+
+def make_stateful_client_factory(server_cfg: UpstreamServerConfig) -> ClientFactory:
+    """Build a proxy factory that keeps one upstream session per gateway connection."""
+    if isinstance(server_cfg, StreamableHttpServerConfig):
+        transport = StreamableHttpTransport(url=server_cfg.url, headers=server_cfg.headers or None)
+    else:
+        transport = StdioTransport(
+            command=server_cfg.command,
+            args=server_cfg.args,
+            env=server_cfg.env or None,
+            cwd=server_cfg.cwd,
+        )
+    return StatefulProxyClient(transport).new_stateful
 
 
 def make_stdio_client_factory(server_cfg: StdioServerConfig) -> ClientFactory:
@@ -210,6 +225,14 @@ def _resolve_factories(
         else make_stdio_client_factory(cfg)
         for cfg in config.servers
     }
+
+
+def _resolve_proxy_factories(config: GatewayConfig, opts: GatewayRuntimeOptions) -> dict[str, ClientFactory]:
+    if opts.client_factories is not None:
+        return opts.client_factories
+    if not opts.stateless_http:
+        return {cfg.name: make_stateful_client_factory(cfg) for cfg in config.servers}
+    return _resolve_factories(config, None)
 
 
 def _build_middleware(
