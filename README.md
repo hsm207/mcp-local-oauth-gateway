@@ -29,11 +29,13 @@ Use your local `stdio` or loopback Streamable HTTP MCP servers from cloud AI app
 
 ---
 
-## How This Differs
+## How It Differs
 
-- **Vs. enterprise OAuth stacks (Docker / Traefik / Redis / Kubernetes):** Runs on a personal machine with one `uvx` command and an encrypted local state file.
-- **Vs. built-in local tool suites:** Proxies *any* `stdio` or loopback Streamable HTTP server from your `mcpServers.json` (such as Blender) with child-env secret isolation instead of locking you into one fixed tool bundle.
-- **Vs. minimal single-`stdio` wrappers:** Adds strict DCR redirect allowlisting, `/register` rate limiting, LRU eviction, Fernet-encrypted state, automatic image compression plus `--expose-image-urls` (for clients that strip inline `ImageContent`), OpenTelemetry W3C `traceparent`, `/metrics`, `/healthz`, and `100%` branch coverage. Verified live with ChatGPT (CIMD), Meta Muse (DCR), and Gemini Apps (DCR).
+- **Unlike enterprise OAuth stacks,** the gateway starts with one `uvx` command and keeps encrypted state on your machine. You need no Docker, Traefik, Redis, or Kubernetes.
+- **Unlike built-in tool suites,** the gateway bridges any local `stdio` or loopback Streamable HTTP server (such as Blender) listed in your `mcpServers.json`.
+- **Unlike bare `stdio` wrappers,** the gateway keeps its own credentials out of `stdio` child processes, rate-limits and prunes dynamic client registrations, and restricts OAuth redirects to an allowlist.
+- **Unlike plain proxies,** the gateway compresses large images, serves opt-in download URLs for clients that strip inline images, exposes `/healthz` and `/metrics`, and optionally exports OpenTelemetry traces.
+- **Unlike single-client workarounds,** the gateway works in live tests with ChatGPT, Meta Muse, and Gemini Apps.
 
 ---
 
