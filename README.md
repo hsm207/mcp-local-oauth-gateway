@@ -43,7 +43,7 @@ Use your local `stdio` or loopback Streamable HTTP MCP servers from cloud AI app
 
 1. Get a public HTTPS URL for your machine (see the [Tailscale Funnel guide](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md)).
 2. Create a **GitHub OAuth App** with callback URL `<PUBLIC_URL>/auth/callback`.
-3. Export your credentials and start the gateway with any standard `mcpServers.json`:
+3. Export your credentials and start the gateway with an `mcpServers.json` file:
 
 ```bash
 export GITHUB_CLIENT_ID="your-client-id"
@@ -57,7 +57,29 @@ uvx mcp-local-oauth-gateway \
 
 If your cloud client strips inline images but can fetch HTTPS URLs, pass `--expose-image-urls`. See [Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md) for details.
 
-> **Upstream servers & naming tip:** Entries in `mcpServers.json` support either `"command"` (`stdio`) or a loopback `"url"` (Streamable HTTP, with optional `"headers"`). While one gateway can proxy multiple servers simultaneously (prefixing tools as `<server>_<tool>`), we recommend **one gateway per primary server** so you can give the connector a clear name in cloud clients (especially the Gemini web app, where generic names can confuse tool routing).
+Create `mcpServers.json` with **exactly one** upstream server. Each entry needs an explicit `stateful` boolean:
+
+```json
+{
+  "mcpServers": {
+    "blender": {
+      "command": "blender-mcp",
+      "stateful": true
+    }
+  }
+}
+```
+
+Use `"command"` for `stdio` or a loopback `"url"` for Streamable HTTP (with optional `"headers"`). Config loading fails if `mcpServers` has zero or more than one entry, or if `stateful` is missing or not a boolean. One gateway serves one HTTP session mode, so run one gateway per upstream server. Separate gateways also give each connector a clear name in cloud clients, especially the Gemini web app, where generic names can confuse tool routing.
+
+### `stateful: false` vs `stateful: true`
+
+| Upstream | `stateful: false` | `stateful: true` |
+| --- | --- | --- |
+| `stdio` (`command`) | Starts a new child process for each RPC call. In-memory state is lost between calls, and each call pays child startup cost. | Keeps one child process alive for each downstream MCP connection. In-memory state persists across calls, and later calls skip startup cost. |
+| Streamable HTTP (`url`) | Opens a new upstream session (`initialize` to `Mcp-Session-Id`) for each RPC call. Per-session upstream state is lost between calls. | Keeps one upstream `Mcp-Session-Id` session for each downstream MCP connection. Per-session upstream state persists across calls. |
+
+**Cloud-client reconnect and restart:** With `stateful: false`, the next call starts fresh, so a dropped cloud connection or gateway restart leaves no gateway session to expire. With `stateful: true`, a dropped connection, session expiry, or gateway restart closes the kept upstream session; the client must initialize a new session before more tool calls. Choose `stateful: true` when an upstream keeps state across calls (for example browser automation) or needs a persistent `stdio` child. Choose `stateful: false` when the upstream is request/response only or when reconnect and restart recovery matter more than startup cost.
 
 ## Alternative: Run from a Repo Clone
 
