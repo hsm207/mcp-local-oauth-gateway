@@ -96,3 +96,16 @@ During a long Blender session, Gemini's background context compression silently 
 - **Symptom:** Gemini says it cannot reach the connected app or that the integration tool is unavailable mid-conversation.
 - **Workaround (keeps chat context):** Mention the connector with `@<ConnectorName>` (for example, `@Blender go ahead!`). This forces Gemini to re-attach the custom MCP connector, re-run `tools/list`, and resume in the same conversation. (Observed **2026-12-22**.)
 - **Fallback:** If `@<ConnectorName>` does not re-attach it, start a fresh chat. Your local gateway and OAuth session do not need to be restarted.
+
+---
+
+## 6. Separate Discovery & Tool-Execution Worker Pools (`stateful: true`)
+
+**Observed Date:** 2026-12-22
+
+With `stateful: true` (`stateless_http=False`), Gemini works reliably and automatically recovers from missing/stale session IDs, but uses two separate Google backend pools:
+
+- **Discovery poller (`192.178.10.x`):** Reuses its `Mcp-Session-Id` across `tools/list` polls (`16–34 ms`). If it hits a `400` without a session ID, it automatically re-runs `initialize` → `notifications/initialized`.
+- **Tool-execution worker (`108.177.78.x`):** Runs a fresh `initialize` → `notifications/initialized` → `tools/call` per call.
+
+**Impact:** Fast and clean for servers whose state lives outside the MCP child process (such as Blender), though truly stateful `stdio` servers (such as browser automation) may still lose in-memory state between Gemini tool calls because each execution worker opens a new session.
