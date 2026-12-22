@@ -31,7 +31,9 @@ Use your local `stdio` or loopback Streamable HTTP MCP servers from cloud AI app
 
 ## How This Differs
 
-Most MCP OAuth gateways expect a Linux server, Docker, Traefik, Redis, or Kubernetes, and proxy HTTP endpoints you already run. `mcp-local-oauth-gateway` runs on a personal machine with one `uvx` command, spawns local `stdio` servers from `mcpServers.json`, and keeps its state in an encrypted local file. It works live with ChatGPT (Client ID Metadata Documents, or CIMD), Meta Muse (Dynamic Client Registration, or DCR), and Gemini (DCR plus `--expose-image-urls`).
+- **Vs. enterprise OAuth stacks (Docker / Traefik / Redis / Kubernetes):** Runs on a personal machine with one `uvx` command and an encrypted local state file.
+- **Vs. built-in local tool suites:** Proxies *any* `stdio` or loopback Streamable HTTP server from your `mcpServers.json` (such as Blender) with child-env secret isolation instead of locking you into one fixed tool bundle.
+- **Vs. minimal single-`stdio` wrappers:** Adds strict DCR redirect allowlisting, `/register` rate limiting, LRU eviction, Fernet-encrypted state, automatic image compression plus `--expose-image-urls` (for clients that strip inline `ImageContent`), OpenTelemetry W3C `traceparent`, `/metrics`, `/healthz`, and `100%` branch coverage. Verified live with ChatGPT (CIMD), Meta Muse (DCR), and Gemini Apps (DCR).
 
 ---
 
