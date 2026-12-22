@@ -216,6 +216,14 @@ def _resolve_artifact_store(
     return ImageArtifactStore(policy=policy, on_event=on_event)
 
 
+def _resolve_proxy_factories(config: GatewayConfig, opts: GatewayRuntimeOptions) -> dict[str, ClientFactory]:
+    if opts.client_factories is not None:
+        return opts.client_factories
+    if not config.stateless_http:
+        return {config.server.name: make_stateful_client_factory(config.server)}
+    return _resolve_factories(config, None)
+
+
 def _resolve_factories(
     config: GatewayConfig,
     client_factories: dict[str, ClientFactory] | None,
@@ -229,14 +237,6 @@ def _resolve_factories(
         else make_stdio_client_factory(server)
     )
     return {server.name: factory}
-
-
-def _resolve_proxy_factories(config: GatewayConfig, opts: GatewayRuntimeOptions) -> dict[str, ClientFactory]:
-    if opts.client_factories is not None:
-        return opts.client_factories
-    if not config.stateless_http:
-        return {config.server.name: make_stateful_client_factory(config.server)}
-    return _resolve_factories(config, None)
 
 
 def _build_middleware(
