@@ -84,6 +84,12 @@ def test_store_rejects_disallowed_mime_and_empty_bytes() -> None:
 
     assert bad_mime is None
     assert empty is None
+
+
+def test_store_returns_none_for_missing_artifact() -> None:
+    """Given an unknown artifact ID, When reading, Then None is returned."""
+    store = ImageArtifactStore()
+
     assert store.get("missing.png") is None
 
 
