@@ -15,7 +15,7 @@ from typing import Any
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 from fastmcp.server.auth import AuthProvider
-from fastmcp.server.providers.proxy import ProxyProvider
+from fastmcp.server.providers.proxy import ProxyProvider, StatefulProxyClient
 from starlette.applications import Starlette
 from starlette.middleware import Middleware as ASGIMiddleware
 from starlette.requests import Request
@@ -61,6 +61,7 @@ __all__ = [
     "create_gateway_app",
     "create_gateway_server",
     "make_http_client_factory",
+    "make_stateful_client_factory",
     "make_stdio_client_factory",
 ]
 
@@ -73,10 +74,10 @@ class GatewayConfig:
     """Immutable runtime configuration for the Local-to-Remote MCP OAuth Gateway."""
 
     public_url: str
+    server: UpstreamServerConfig
     host: str = "127.0.0.1"
     port: int = 9191
     name: str = "mcp-local-oauth-gateway"
-    servers: tuple[UpstreamServerConfig, ...] | list[UpstreamServerConfig] = field(default_factory=tuple)
     allowed_owners: tuple[str, ...] | list[str] = field(default_factory=tuple)
     state_path: Path = DEFAULT_STATE_PATH
     max_clients: int = DEFAULT_MAX_CLIENTS
@@ -86,6 +87,11 @@ class GatewayConfig:
     artifact_ttl_seconds: int = DEFAULT_ARTIFACT_TTL_SECONDS
     max_artifacts: int = DEFAULT_MAX_ARTIFACTS
 
+    @property
+    def stateless_http(self) -> bool:
+        """Return True when the configured upstream server does not keep state."""
+        return not self.server.stateful
+
 
 @dataclass(frozen=True, slots=True)
 class GatewayRuntimeOptions:
@@ -93,7 +99,6 @@ class GatewayRuntimeOptions:
 
     auth_provider: AuthProvider | None = None
     client_factories: dict[str, ClientFactory] | None = None
-    stateless_http: bool = True
     observability: ObservabilityRecorder | None = None
     readiness_probes: dict[str, ReadinessProbe] | None = None
     readiness_timeout_seconds: float = DEFAULT_READINESS_TIMEOUT_SECONDS
@@ -111,8 +116,7 @@ def create_gateway_app(
     artifact_store = _resolve_artifact_store(config, opts.artifact_store, recorder)
     resolved_opts = GatewayRuntimeOptions(
         auth_provider=opts.auth_provider,
-        client_factories=factories,
-        stateless_http=opts.stateless_http,
+        client_factories=opts.client_factories,
         observability=recorder,
         readiness_probes=opts.readiness_probes,
         readiness_timeout_seconds=opts.readiness_timeout_seconds,
@@ -123,7 +127,7 @@ def create_gateway_app(
     app = mcp.http_app(
         path="/mcp",
         transport="streamable-http",
-        stateless_http=opts.stateless_http,
+        stateless_http=config.stateless_http,
         middleware=extra_middleware,
     )
     probes = (
@@ -152,9 +156,23 @@ def create_gateway_server(
         )
     if artifact_store is not None:
         mcp.add_middleware(ImageArtifactLinkMiddleware(store=artifact_store, public_url=config.public_url))
-    for server_name, factory in _resolve_factories(config, opts.client_factories).items():
+    for server_name, factory in _resolve_proxy_factories(config, opts).items():
         mcp.add_provider(ProxyProvider(factory), namespace=server_name)
     return mcp
+
+
+def make_stateful_client_factory(server_cfg: UpstreamServerConfig) -> ClientFactory:
+    """Build a proxy factory that keeps one upstream session per gateway connection."""
+    if isinstance(server_cfg, StreamableHttpServerConfig):
+        transport = StreamableHttpTransport(url=server_cfg.url, headers=server_cfg.headers or None)
+    else:
+        transport = StdioTransport(
+            command=server_cfg.command,
+            args=server_cfg.args,
+            env=server_cfg.env or None,
+            cwd=server_cfg.cwd,
+        )
+    return StatefulProxyClient(transport).new_stateful
 
 
 def make_stdio_client_factory(server_cfg: StdioServerConfig) -> ClientFactory:
@@ -198,18 +216,27 @@ def _resolve_artifact_store(
     return ImageArtifactStore(policy=policy, on_event=on_event)
 
 
+def _resolve_proxy_factories(config: GatewayConfig, opts: GatewayRuntimeOptions) -> dict[str, ClientFactory]:
+    if opts.client_factories is not None:
+        return opts.client_factories
+    if not config.stateless_http:
+        return {config.server.name: make_stateful_client_factory(config.server)}
+    return _resolve_factories(config, None)
+
+
 def _resolve_factories(
     config: GatewayConfig,
     client_factories: dict[str, ClientFactory] | None,
 ) -> dict[str, ClientFactory]:
     if client_factories is not None:
         return client_factories
-    return {
-        cfg.name: make_http_client_factory(cfg)
-        if isinstance(cfg, StreamableHttpServerConfig)
-        else make_stdio_client_factory(cfg)
-        for cfg in config.servers
-    }
+    server = config.server
+    factory = (
+        make_http_client_factory(server)
+        if isinstance(server, StreamableHttpServerConfig)
+        else make_stdio_client_factory(server)
+    )
+    return {server.name: factory}
 
 
 def _build_middleware(

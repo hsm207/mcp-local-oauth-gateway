@@ -36,6 +36,7 @@ from tests.conftest import (
     install_fake_github_http,
     make_owner_token,
     make_provider,
+    make_test_server_config,
     make_upstream_mcp,
     open_client,
     perform_oauth_pkce,
@@ -49,7 +50,12 @@ TTL_SECONDS = 10.0
 @pytest.fixture
 def gateway_app(tmp_path: Path, provider: HardenedGitHubProvider) -> Any:
     """Given a temporary state path and provider, when requested, then return a configured gateway ASGI app."""
-    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    config = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     return create_gateway_app(
         config,
         GatewayRuntimeOptions(
@@ -241,7 +247,12 @@ async def _refresh_token(client: httpx.AsyncClient, client_id: str, refresh_toke
 
 
 def _fresh_gateway_app(tmp_path: Path) -> Any:
-    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    cfg = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     return create_gateway_app(cfg, GatewayRuntimeOptions(auth_provider=make_provider(tmp_path), client_factories={}))
 
 
@@ -252,7 +263,12 @@ def _owner_auth_app(tmp_path: Path) -> Any:
             "tok-owner": make_owner_token("tok-owner", login="octocat", sub="42"),
         }
     )
-    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    cfg = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     return create_gateway_app(
         cfg,
         GatewayRuntimeOptions(auth_provider=auth, client_factories={"blender": lambda: Client(make_upstream_mcp())}),

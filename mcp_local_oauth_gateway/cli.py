@@ -18,7 +18,7 @@ from mcp_local_oauth_gateway.observability import (
     configure_json_logging,
     configure_otel_tracing,
 )
-from mcp_local_oauth_gateway.supervisor import StdioServerConfig, load_mcp_servers_config
+from mcp_local_oauth_gateway.supervisor import UpstreamServerConfig, load_mcp_servers_config
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
@@ -29,8 +29,8 @@ def main(argv: list[str] | None = None) -> None:
     """Parse arguments, assemble the gateway app, and run uvicorn on loopback."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    servers = load_mcp_servers_config(args.config)
-    config = build_gateway_config(args, servers, parser=parser)
+    server = load_mcp_servers_config(args.config)
+    config = build_gateway_config(args, server, parser=parser)
 
     configure_json_logging()
     configure_otel_tracing()
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> None:
 
 def build_gateway_config(
     args: argparse.Namespace,
-    servers: list[StdioServerConfig],
+    server: UpstreamServerConfig,
     *,
     parser: argparse.ArgumentParser | None = None,
 ) -> GatewayConfig:
@@ -60,7 +60,7 @@ def build_gateway_config(
         public_url=args.public_url.rstrip("/"),
         host=args.host,
         port=args.port,
-        servers=tuple(servers),
+        server=server,
         allowed_owners=tuple(args.owner),
         state_path=args.state_path,
         media_threshold_bytes=args.media_threshold_kb * 1024,

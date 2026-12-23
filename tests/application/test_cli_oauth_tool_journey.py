@@ -50,6 +50,7 @@ def _write_everything_config(tmp_path: Path) -> Path:
     cfg_path = tmp_path / "mcp.json"
     server = {
         "command": shutil.which("npx") or "npx",
+        "stateful": False,
         "args": ["-y", "@modelcontextprotocol/server-everything", "stdio"],
     }
     cfg_path.write_text(json.dumps({"mcpServers": {"everything": server}}), encoding="utf-8")

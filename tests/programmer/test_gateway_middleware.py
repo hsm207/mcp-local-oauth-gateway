@@ -17,6 +17,7 @@ from mcp_local_oauth_gateway.gateway import (
     GatewayRuntimeOptions,
     create_gateway_app,
     make_http_client_factory,
+    make_stateful_client_factory,
 )
 from mcp_local_oauth_gateway.middleware.authz import OwnerOnlyMiddleware
 from mcp_local_oauth_gateway.middleware.rate_limit import RegisterRateLimitMiddleware
@@ -28,6 +29,7 @@ from tests.conftest import (
     HTTP_TOO_MANY_REQUESTS,
     HTTP_UNAUTHORIZED,
     PUBLIC_URL,
+    make_test_server_config,
     open_client,
 )
 
@@ -35,7 +37,7 @@ from tests.conftest import (
 @pytest.mark.asyncio
 async def test_gateway_without_auth_or_compression_serves_healthz() -> None:
     """Given compression disabled and no auth, when GET /healthz runs, then it returns 200 ok."""
-    cfg = GatewayConfig(public_url=PUBLIC_URL, enable_media_compression=False)
+    cfg = GatewayConfig(public_url=PUBLIC_URL, server=make_test_server_config(), enable_media_compression=False)
     app = create_gateway_app(cfg, GatewayRuntimeOptions(client_factories={}))
 
     async with open_client(app) as client:
@@ -87,7 +89,9 @@ async def test_rate_limit_middleware_returns_429_without_callback() -> None:
 
 def test_make_http_client_factory_builds_streamable_http_transport() -> None:
     """Given an HTTP server config, when factory runs, then StreamableHttpTransport carries url and headers."""
-    http_cfg = StreamableHttpServerConfig(name="web", url="http://127.0.0.1:8931/mcp", headers={"Authorization": "t"})
+    http_cfg = StreamableHttpServerConfig(
+        name="web", url="http://127.0.0.1:8931/mcp", stateful=False, headers={"Authorization": "t"}
+    )
 
     client = make_http_client_factory(http_cfg)()
 
@@ -100,7 +104,7 @@ async def test_gateway_healthz_reports_unreachable_http_upstream() -> None:
     """Given an unreachable loopback HTTP upstream, when GET /healthz runs, then 503 reports backend error."""
     cfg = GatewayConfig(
         public_url=PUBLIC_URL,
-        servers=(StreamableHttpServerConfig(name="web", url="http://127.0.0.1:1/mcp"),),
+        server=StreamableHttpServerConfig(name="web", url="http://127.0.0.1:1/mcp", stateful=False),
     )
     app = create_gateway_app(cfg, GatewayRuntimeOptions(readiness_timeout_seconds=0.5))
 
@@ -109,6 +113,22 @@ async def test_gateway_healthz_reports_unreachable_http_upstream() -> None:
 
     assert resp.status_code == HTTP_SERVICE_UNAVAILABLE
     assert resp.json()["backends"]["web"]["status"] == "error"
+
+
+@pytest.mark.parametrize("stateful", [True, False])
+def test_gateway_config_derives_stateless_http_from_server(stateful: bool) -> None:
+    """Given a server stateful setting, when config is built, then stateless_http is its inverse."""
+    cfg = GatewayConfig(public_url=PUBLIC_URL, server=make_test_server_config(stateful=stateful))
+
+    assert cfg.stateless_http is (not stateful)
+
+
+def test_make_stateful_client_factory_builds_for_both_transports() -> None:
+    """Given stdio and HTTP server configs, when building stateful factories, then both are callable."""
+    stdio = make_test_server_config(name="s", stateful=True)
+    http = StreamableHttpServerConfig(name="h", url="http://127.0.0.1:8931/mcp", stateful=True)
+
+    assert all(callable(make_stateful_client_factory(cfg)) for cfg in (stdio, http))
 
 
 async def _ok(_request: Request) -> JSONResponse:

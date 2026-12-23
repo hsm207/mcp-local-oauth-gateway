@@ -13,7 +13,7 @@ import pytest
 from mcp_local_oauth_gateway import cli
 from mcp_local_oauth_gateway.auth.github import HardenedGitHubProvider
 from mcp_local_oauth_gateway.gateway import GatewayConfig
-from tests.conftest import CLI_OK_EXIT_CODE, CLI_USAGE_EXIT_CODE, PUBLIC_URL
+from tests.conftest import CLI_OK_EXIT_CODE, CLI_USAGE_EXIT_CODE, PUBLIC_URL, make_test_server_config
 
 MEDIA_THRESHOLD_KB = 300
 PORT_NUMBER = 9292
@@ -54,13 +54,13 @@ def test_build_gateway_config_rejects_non_loopback_host(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="loopback"):
-        cli.build_gateway_config(args, [])
+        cli.build_gateway_config(args, make_test_server_config())
 
 
 def test_build_auth_provider_rejects_unsupported_auth_mode() -> None:
     """Given an unsupported auth mode, when build_auth_provider runs, then SystemExit is raised."""
     args = argparse.Namespace(auth="unknown")
-    cfg = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=("octocat",))
+    cfg = GatewayConfig(public_url=PUBLIC_URL, server=make_test_server_config(), allowed_owners=("octocat",))
 
     with pytest.raises(SystemExit, match="Unsupported auth mode"):
         cli.build_auth_provider(args, cfg)
@@ -68,7 +68,7 @@ def test_build_auth_provider_rejects_unsupported_auth_mode() -> None:
 
 def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Given valid CLI arguments, when main runs, then GatewayConfig is built and uvicorn starts."""
-    cfg_file = _write_empty_config(tmp_path)
+    cfg_file = _write_single_server_config(tmp_path)
     captured = _capture_uvicorn_launch(monkeypatch)
 
     cli.main(_valid_cli_argv(cfg_file, tmp_path / "s.json"))
@@ -81,7 +81,7 @@ def test_cli_main_builds_config_and_invokes_uvicorn(tmp_path: Path, monkeypatch:
 
 def test_cli_main_rejects_non_loopback_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Given a non-loopback --host flag, when main runs, then CLI exits with usage code 2."""
-    cfg_file = _write_empty_config(tmp_path)
+    cfg_file = _write_single_server_config(tmp_path)
 
     with pytest.raises(SystemExit) as exc:
         cli.main(["--public-url", PUBLIC_URL, "--host", "0.0.0.0", "--config", str(cfg_file), "--owner", "octocat"])
@@ -102,12 +102,14 @@ def test_cli_module_main_guard(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _github_cli_args_and_config(tmp_path: Path) -> tuple[argparse.Namespace, GatewayConfig]:
     argv = ["--public-url", PUBLIC_URL, "--config", str(tmp_path / "mcp.json"), "--owner", "octocat"]
-    return cli.build_parser().parse_args(argv), GatewayConfig(public_url=PUBLIC_URL, state_path=tmp_path / "state.json")
+    return cli.build_parser().parse_args(argv), GatewayConfig(
+        public_url=PUBLIC_URL, server=make_test_server_config(), state_path=tmp_path / "state.json"
+    )
 
 
-def _write_empty_config(tmp_path: Path) -> Path:
+def _write_single_server_config(tmp_path: Path) -> Path:
     cfg_file = tmp_path / "mcp.json"
-    cfg_file.write_text('{"mcpServers":{}}', encoding="utf-8")
+    cfg_file.write_text('{"mcpServers":{"demo":{"command":"echo","stateful":false}}}', encoding="utf-8")
     return cfg_file
 
 

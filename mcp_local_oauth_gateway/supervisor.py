@@ -33,6 +33,7 @@ class StdioServerConfig:
 
     name: str
     command: str
+    stateful: bool
     args: tuple[str, ...] | list[str] = field(default_factory=tuple)
     env: dict[str, str] = field(default_factory=dict)
     cwd: str | None = None
@@ -44,19 +45,23 @@ class StreamableHttpServerConfig:
 
     name: str
     url: str
+    stateful: bool
     headers: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 UpstreamServerConfig = StdioServerConfig | StreamableHttpServerConfig
 
 
-def load_mcp_servers_config(path: Path | str) -> list[UpstreamServerConfig]:
-    """Load standard mcpServers JSON config into upstream server config instances."""
+def load_mcp_servers_config(path: Path | str) -> UpstreamServerConfig:
+    """Load a standard mcpServers JSON config with exactly one upstream server."""
     data: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
     raw_servers = data.get("mcpServers", {})
     if not isinstance(raw_servers, dict):
         raise ValueError("Invalid mcpServers config: 'mcpServers' must be an object.")
-    return [_parse_server_entry(name, entry) for name, entry in raw_servers.items()]
+    if len(raw_servers) != 1:
+        raise ValueError("Invalid mcpServers config: exactly one server is required.")
+    name, entry = next(iter(raw_servers.items()))
+    return _parse_server_entry(name, entry)
 
 
 def _parse_server_entry(name: str, entry: Any) -> UpstreamServerConfig:
@@ -76,18 +81,26 @@ def _parse_http_server(name: str, entry: dict[str, Any]) -> StreamableHttpServer
     _reject_disallowed_fields(name, entry, _STDIO_ONLY_RULE)
     url = _validate_loopback_url(name, _require_non_empty_str(name, "url", entry["url"]))
     headers = _parse_headers(name, entry.get("headers"))
-    return StreamableHttpServerConfig(name=name, url=url, headers=headers)
+    stateful = _parse_stateful(name, entry)
+    return StreamableHttpServerConfig(name=name, url=url, stateful=stateful, headers=headers)
 
 
 def _parse_stdio_server(name: str, entry: dict[str, Any]) -> StdioServerConfig:
     _reject_disallowed_fields(name, entry, _HTTP_ONLY_RULE)
-    return StdioServerConfig(
-        name=name,
-        command=_require_non_empty_str(name, "command", entry["command"]),
-        args=[str(a) for a in entry.get("args", [])],
-        env={str(k): str(v) for k, v in entry.get("env", {}).items()},
-        cwd=entry.get("cwd"),
-    )
+    command = _require_non_empty_str(name, "command", entry["command"])
+    args = [str(a) for a in entry.get("args", [])]
+    env = {str(k): str(v) for k, v in entry.get("env", {}).items()}
+    stateful = _parse_stateful(name, entry)
+    return StdioServerConfig(name=name, command=command, stateful=stateful, args=args, env=env, cwd=entry.get("cwd"))
+
+
+def _parse_stateful(server_name: str, entry: dict[str, Any]) -> bool:
+    if "stateful" not in entry:
+        raise ValueError(f"Invalid server entry '{server_name}': 'stateful' is required.")
+    stateful = entry["stateful"]
+    if not isinstance(stateful, bool):
+        raise ValueError(f"Invalid server entry '{server_name}': 'stateful' must be a boolean.")
+    return stateful
 
 
 def _reject_disallowed_fields(server_name: str, entry: dict[str, Any], rule: _DisallowedFieldsRule) -> None:

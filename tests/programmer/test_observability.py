@@ -30,6 +30,7 @@ from tests.conftest import (
     PUBLIC_URL,
     StaticTokenAuthProvider,
     make_owner_token,
+    make_test_server_config,
     make_upstream_mcp,
     open_client,
 )
@@ -75,24 +76,44 @@ def test_json_log_formatter_emits_structured_json_with_request_id() -> None:
     assert "ts" in parsed
 
 
-def test_recorder_handles_lifecycle_dcr_and_compression_events(caplog: pytest.LogCaptureFixture) -> None:
-    """Given subprocess, DCR, and compression events, when recorded, then structured logs and metrics update."""
+def test_recorder_tracks_subprocess_lifecycle_events(caplog: pytest.LogCaptureFixture) -> None:
+    """Given subprocess spawn and restart events, when recorded, then restarts metric and logs update."""
     metrics = GatewayMetrics()
     recorder = ObservabilityRecorder(metrics=metrics)
+
     with caplog.at_level(logging.INFO, logger="mcp_local_oauth_gateway.observability"):
         recorder.record_subprocess_event("blender", "spawn", {"pid": 1})
         recorder.record_subprocess_event("blender", "restart", {"attempt": 1, "backoff_seconds": 0.5})
+
+    assert 'gateway_subprocess_restarts_total{backend="blender"} 1' in metrics.render_prometheus().splitlines()
+    assert len(caplog.records) == 2
+
+
+def test_recorder_logs_dcr_events(caplog: pytest.LogCaptureFixture) -> None:
+    """Given DCR lifecycle events, when recorded, then each event is logged."""
+    recorder = ObservabilityRecorder(metrics=GatewayMetrics())
+
+    with caplog.at_level(logging.INFO, logger="mcp_local_oauth_gateway.observability"):
         recorder.record_dcr_event("register", client_id="c1")
         recorder.record_dcr_event("evict", client_id="c0")
         recorder.record_dcr_event("reject", client_id="c2", reason="invalid_redirect_uri")
-        recorder.record_compression(400_000, 100_000)
 
-    lines = set(metrics.render_prometheus().splitlines())
-    assert {
-        'gateway_subprocess_restarts_total{backend="blender"} 1',
-        "gateway_compression_bytes_saved_total 300000",
-    } <= lines
-    assert len(caplog.records) == 6
+    assert len(caplog.records) == 3
+
+
+def test_recorder_tracks_compression_savings(caplog: pytest.LogCaptureFixture) -> None:
+    """Given a compression event, when recorded, then saved bytes metric and log update."""
+    original_bytes = 400_000
+    compressed_bytes = 100_000
+    expected_saved_bytes = original_bytes - compressed_bytes
+    metrics = GatewayMetrics()
+    recorder = ObservabilityRecorder(metrics=metrics)
+
+    with caplog.at_level(logging.INFO, logger="mcp_local_oauth_gateway.observability"):
+        recorder.record_compression(original_bytes, compressed_bytes)
+
+    assert f"gateway_compression_bytes_saved_total {expected_saved_bytes}" in metrics.render_prometheus().splitlines()
+    assert len(caplog.records) == 1
 
 
 @pytest.mark.asyncio
@@ -264,7 +285,12 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
             "tok-other": make_owner_token("tok-other", login="other", sub="99"),
         }
     )
-    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    config = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     return create_gateway_app(
         config,
         GatewayRuntimeOptions(
@@ -276,7 +302,12 @@ def _make_observed_app(tmp_path: Path, recorder: ObservabilityRecorder) -> Any:
 
 
 def _make_healthz_app(tmp_path: Path, probe: Any = None, timeout: float = 1.0) -> Any:
-    config = GatewayConfig(public_url=PUBLIC_URL, allowed_owners=["octocat"], state_path=tmp_path / "state.json")
+    config = GatewayConfig(
+        public_url=PUBLIC_URL,
+        server=make_test_server_config(),
+        allowed_owners=["octocat"],
+        state_path=tmp_path / "state.json",
+    )
     probes = {"blender": probe} if probe is not None else None
     return create_gateway_app(
         config,

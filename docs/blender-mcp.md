@@ -35,6 +35,7 @@ Point `GATEWAY_CONFIG` in your `.env` to a JSON config launching `blender-mcp` o
   "mcpServers": {
     "blender": {
       "command": "C:\\Users\\<user>\\.local\\bin\\uv.exe",
+      "stateful": false,
       "args": [
         "--directory",
         "C:\\path\\to\\blender_mcp\\mcp",
@@ -46,6 +47,7 @@ Point `GATEWAY_CONFIG` in your `.env` to a JSON config launching `blender-mcp` o
 }
 ```
 
+- **`stateful` choice:** The gateway requires an explicit `stateful` boolean. Blender keeps scene state in the Blender app, so `stateful: false` keeps the per-call child behavior. See the README trade-off table to choose `stateful: true` instead.
 - **Headless CLI tools (`*_for_cli`):** These require a `BLENDER_PATH` environment variable pointing to your `blender.exe`. Live viewport/scene tools work without it.
 - **Noisy validation warnings:** FastMCP v2 probes `server/discover` before falling back to standard `ListToolsRequest` / `CallToolRequest`. Because `blender-mcp` currently pins `mcp<2`, those Pydantic warnings in stderr are harmless.
 
