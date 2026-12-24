@@ -3,7 +3,7 @@
   "name": "io.github.hsm207/mcp-local-oauth-gateway",
   "title": "MCP Local OAuth Gateway",
   "description": "Expose local stdio MCP servers over Streamable HTTP with single-owner GitHub OAuth 2.1 + PKCE",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "repository": {
     "url": "https://github.com/hsm207/mcp-local-oauth-gateway",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "mcp-local-oauth-gateway",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "transport": {
         "type": "streamable-http",
         "url": "http://127.0.0.1:9191/mcp"
