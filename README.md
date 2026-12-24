@@ -70,7 +70,7 @@ Create `mcpServers.json` with **exactly one** upstream server. Each entry needs 
 }
 ```
 
-Use `"command"` for `stdio` or a loopback `"url"` for Streamable HTTP (with optional `"headers"`). Config loading fails if `mcpServers` has zero or more than one entry, or if `stateful` is missing or not a boolean. One gateway serves one HTTP session mode, so run one gateway per upstream server. Separate gateways also give each connector a clear name in cloud clients, especially the Gemini web app, where generic names can confuse tool routing.
+Use `"command"` for `stdio` or a loopback `"url"` for Streamable HTTP (with optional `"headers"`). Config loading fails if `mcpServers` has zero or more than one entry, or if `stateful` is missing or not a boolean. One gateway serves one HTTP session mode, so run one gateway per upstream server. Separate gateways also give each connector a clear name in cloud clients, especially the Gemini web app, where generic names can confuse tool routing. To run Blender and Chrome Launcher at the same time, follow [Run Multiple MCP Servers](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/multiple-mcp-servers.md).
 
 ### `stateful: false` vs `stateful: true`
 
@@ -128,6 +128,7 @@ See [docs/security.md](https://github.com/hsm207/mcp-local-oauth-gateway/blob/ma
 
 - **[Security Model & Details](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/security.md):** Redirect-URI rules, DCR limits, encrypted state storage, and `--expose-image-urls` security invariants.
 - **[Tailscale Funnel Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/tailscale-funnel.md):** Free static HTTPS URL without a custom domain or tight rate caps.
+- **[Run Multiple MCP Servers](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/multiple-mcp-servers.md):** Worked example that exposes Blender and Chrome Launcher at the same time with two gateways and two Tailscale sidecars.
 - **[Official Blender Lab MCP Setup](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/blender-mcp.md):** Worked example with live viewport screenshots.
 - **[Gemini Web App MCP Client Bridge Limitations](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/docs/gemini-web-mcp-limitations.md):** Empirical matrix for Chat vs. Tasks, DCR behavior, and the opt-in `--expose-image-urls` workaround for clients that strip inline `ImageContent` blocks.
 - **[Roadmap](https://github.com/hsm207/mcp-local-oauth-gateway/blob/main/ROADMAP.md):** Planned post-`v0.1.0` work (additional identity providers such as Google, and DCR rate-limiter hardening).

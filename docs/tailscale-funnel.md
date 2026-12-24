@@ -4,6 +4,8 @@ Step-by-step guide for exposing `mcp-local-oauth-gateway` over a free, static HT
 
 > **Security invariant:** The gateway binds strictly to loopback (`127.0.0.1:9191`). Tailscale Funnel acts purely as an encrypted ingress pipe forwarding public HTTPS traffic on port `443` to `127.0.0.1:9191`. Run both only during active sessions.
 
+> **More than one server?** One gateway serves one upstream MCP server. To run Blender and Chrome Launcher at the same time, use the container sidecar recipe in [Run Multiple MCP Servers](multiple-mcp-servers.md).
+
 ---
 
 ## Validation Status
