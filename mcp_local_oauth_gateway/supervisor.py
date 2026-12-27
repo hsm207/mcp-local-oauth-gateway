@@ -57,7 +57,7 @@ def load_mcp_servers_config(path: Path | str) -> UpstreamServerConfig:
     data: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
     raw_servers = data.get("mcpServers", {})
     if not isinstance(raw_servers, dict):
-        raise ValueError("Invalid mcpServers config: 'mcpServers' must be an object.")
+        raise ValueError("Invalid mcpServers config: 'mcpServers' must be an object.")  # noqa: TRY004
     if len(raw_servers) != 1:
         raise ValueError("Invalid mcpServers config: exactly one server is required.")
     name, entry = next(iter(raw_servers.items()))
@@ -66,7 +66,7 @@ def load_mcp_servers_config(path: Path | str) -> UpstreamServerConfig:
 
 def _parse_server_entry(name: str, entry: Any) -> UpstreamServerConfig:
     if not isinstance(entry, dict):
-        raise ValueError(f"Invalid server entry '{name}': must be an object.")
+        raise ValueError(f"Invalid server entry '{name}': must be an object.")  # noqa: TRY004
     has_command, has_url = "command" in entry, "url" in entry
     if has_command and has_url:
         raise ValueError(f"Invalid server entry '{name}': cannot specify both 'command' and 'url'.")
@@ -99,7 +99,7 @@ def _parse_stateful(server_name: str, entry: dict[str, Any]) -> bool:
         raise ValueError(f"Invalid server entry '{server_name}': 'stateful' is required.")
     stateful = entry["stateful"]
     if not isinstance(stateful, bool):
-        raise ValueError(f"Invalid server entry '{server_name}': 'stateful' must be a boolean.")
+        raise ValueError(f"Invalid server entry '{server_name}': 'stateful' must be a boolean.")  # noqa: TRY004
     return stateful
 
 
@@ -123,7 +123,7 @@ def _parse_headers(server_name: str, raw: Any) -> dict[str, str]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
-        raise ValueError(f"Invalid server entry '{server_name}': 'headers' must be an object.")
+        raise ValueError(f"Invalid server entry '{server_name}': 'headers' must be an object.")  # noqa: TRY004
     parsed: dict[str, str] = {}
     for key, value in raw.items():
         if not key.strip():

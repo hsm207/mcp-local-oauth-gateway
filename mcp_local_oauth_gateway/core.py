@@ -64,9 +64,12 @@ class RedirectUriRule:
             raise ValueError("RedirectUriRule requires non-empty scheme and host.")
         if (self.min_port is None) != (self.max_port is None):
             raise ValueError("min_port and max_port must either both be set or both be None.")
-        if self.min_port is not None and self.max_port is not None:
-            if self.min_port < 1 or self.max_port > 65535 or self.min_port > self.max_port:
-                raise ValueError(f"Invalid port range: {self.min_port}-{self.max_port}.")
+        if (
+            self.min_port is not None
+            and self.max_port is not None
+            and (self.min_port < 1 or self.max_port > 65535 or self.min_port > self.max_port)
+        ):
+            raise ValueError(f"Invalid port range: {self.min_port}-{self.max_port}.")
         object.__setattr__(self, "scheme", scheme)
         object.__setattr__(self, "host", host)
 
