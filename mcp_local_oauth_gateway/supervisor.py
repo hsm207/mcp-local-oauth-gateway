@@ -57,6 +57,7 @@ def load_mcp_servers_config(path: Path | str) -> UpstreamServerConfig:
     data: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
     raw_servers = data.get("mcpServers", {})
     if not isinstance(raw_servers, dict):
+        # Keep ValueError until custom domain exceptions are warranted.
         raise ValueError("Invalid mcpServers config: 'mcpServers' must be an object.")  # noqa: TRY004
     if len(raw_servers) != 1:
         raise ValueError("Invalid mcpServers config: exactly one server is required.")
