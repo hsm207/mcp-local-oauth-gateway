@@ -374,7 +374,7 @@ curl.exe -sS https://mcp-blender.<your-tailnet>.ts.net/healthz
 curl.exe -sS https://mcp-chrome.<your-tailnet>.ts.net/healthz
 ```
 
-Expect `{"status":"ok",...}` on both, with `blender` in the first response and `chrome` in the second. A Chrome probe can take 4 to 6 seconds. Version `0.3.1` includes a readiness timeout of 10 seconds, so the Chrome host answers `200`. Versions `0.3.0` and older time out at 5 seconds and can return `503` with `TimeoutError` while their tools still work; upgrade to `0.3.1` or later if you see that.
+Expect `{"status":"ok",...}` on both, with `blender` in the first response and `chrome` in the second. A Chrome probe normally takes 4 to 9 seconds on Windows because `npx -y mcp-chrome-launcher@latest` spawns `npx chrome-devtools-mcp` on each `/healthz` check. Current builds use a 30-second readiness timeout (raised from 10 seconds in `0.3.1` and 5 seconds in `0.3.0`) so warm-cache cold starts do not cause false-negative `503` responses; exceeding 30 seconds indicates a stalled registry/network or a hung subprocess.
 
 Finally, confirm that both gateways wrote state:
 
@@ -450,7 +450,7 @@ docker logs -f mcp-blender
 
 The `rm -sf` command stops and removes only the Blender container. Docker then lets you remove its volume, because no container refers to it any more. Sign in again when the log prints the login URL. To reset both nodes at once, use `docker compose -p mcp-gateways down -v`; it deletes both named volumes, so both nodes need a fresh login.
 
-**Chrome `/healthz` returns `503`.** Check the gateway version. Version `0.3.1` includes a probe timeout of 10 seconds; the Chrome probe takes 4 to 6 seconds. Version `0.3.0` shipped a timeout of 5 seconds, so upgrade to `0.3.1` or later. Tools work even when the probe times out.
+**Chrome `/healthz` returns `503`.** Check the gateway version. Current builds use a 30-second probe timeout (raised from 10 seconds in `0.3.1` and 5 seconds in `0.3.0`) to cover Windows cold starts of `npx -y mcp-chrome-launcher@latest` → `npx chrome-devtools-mcp` (~9 seconds with a warm cache). If it still times out past 30 seconds, suspect a stalled npm registry/network or a hung subprocess. Tools work even when the probe times out.
 
 **A tool call fails with `Session not found` after a restart.** Reconnect the client so it initializes a new session. With `stateful: true`, a gateway restart closes the server process that held the session.
 
