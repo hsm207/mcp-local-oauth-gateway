@@ -146,22 +146,22 @@ class GatewayMetrics:
                 _render_counter_section(
                     "gateway_http_requests_total",
                     "Total HTTP requests by route and status code.",
-                    [(dict(route=r, status=s), c) for (r, s), c in sorted(self._requests.items())],
+                    [({"route": r, "status": s}, c) for (r, s), c in sorted(self._requests.items())],
                 ),
                 _render_counter_section(
                     "gateway_tool_calls_total",
                     "Total MCP tool calls by backend and tool name.",
-                    [(dict(backend=b, tool=t), c) for (b, t), c in sorted(self._tool_calls.items())],
+                    [({"backend": b, "tool": t}, c) for (b, t), c in sorted(self._tool_calls.items())],
                 ),
                 _render_counter_section(
                     "gateway_auth_failures_total",
                     "Total authentication/authorization failures by reason.",
-                    [(dict(reason=r), c) for r, c in sorted(self._auth_failures.items())],
+                    [({"reason": r}, c) for r, c in sorted(self._auth_failures.items())],
                 ),
                 _render_counter_section(
                     "gateway_subprocess_restarts_total",
                     "Total upstream subprocess restarts by backend.",
-                    [(dict(backend=b), c) for b, c in sorted(self._subprocess_restarts.items())],
+                    [({"backend": b}, c) for b, c in sorted(self._subprocess_restarts.items())],
                 ),
                 _render_counter_section(
                     "gateway_compression_bytes_saved_total",
@@ -367,7 +367,7 @@ async def build_healthz_response(
                 "status": "ok",
                 "duration_ms": round((time.perf_counter() - started) * 1000.0, 2),
             }
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — readiness probe must map any backend error to 503
             all_ok = False
             results[name] = {
                 "status": "error",
