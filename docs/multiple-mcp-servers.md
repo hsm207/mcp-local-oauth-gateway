@@ -456,4 +456,4 @@ The `rm -sf` command stops and removes only the Blender container. Docker then l
 
 **Chrome opens with the wrong profile.** The launcher attaches to port `9223` and passes your `--userDataDir`. Make sure the path in `configs\chrome\mcp.json` matches the profile you use, and close any other Chrome that opened that folder without the debug port.
 
-**You want a third connector later.** Repeat this guide for one new server: add a config key, a hostname, a port, a state folder, and a GitHub OAuth app. Nothing in the existing two gateways needs to change.
+**You want a third connector later.** Repeat this guide for one new server: add a config key, a hostname, a port, a state folder, and a GitHub OAuth app. Nothing in the existing two gateways needs to change. For a complete third-connector walkthrough on port `9293` (including Windows allowlist workarounds), see [MicroSandbox MCP Setup](microsandbox-mcp.md).
